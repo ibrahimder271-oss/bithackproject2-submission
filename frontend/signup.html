@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Créer un compte externe — Manifestations scientifiques UBMA</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/signup.js"></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+  <main id="main" tabindex="-1">
+    <section class="page-banner">
+      <div class="page-banner-inner">
+        <nav aria-label="Fil d'Ariane" class="breadcrumb">
+          <a href="/" data-i18n="home">Accueil</a>
+          <span aria-hidden="true">›</span>
+          <a href="/login.html" data-i18n="login">Connexion</a>
+          <span aria-hidden="true">›</span>
+          <span data-i18n="bc_signup">Compte externe</span>
+        </nav>
+        <h1 class="mb-0" data-i18n="signup_title">Créer un compte externe</h1>
+        <p class="muted mb-0" data-i18n="signup_sub">Pour les auteurs et chercheurs externes souhaitant soumettre une communication et suivre son évaluation.</p>
+      </div>
+    </section>
+
+    <section class="container-narrow">
+      <form id="signup-form" class="card stack">
+        <div class="form-grid">
+          <div class="field">
+            <label for="su-name"><span data-i18n="full_name">Nom complet</span> *</label>
+            <input id="su-name" name="full_name" type="text" required minlength="3" maxlength="150" placeholder="Dr. Karim Haddad">
+          </div>
+          <div class="field">
+            <label for="su-email"><span data-i18n="email">Adresse e-mail</span> *</label>
+            <input id="su-email" name="email" type="email" required placeholder="prenom.nom@universite.dz">
+          </div>
+          <div class="field field-full">
+            <label for="su-inst" data-i18n="signup_inst">Établissement / Laboratoire *</label>
+            <input id="su-inst" name="institution" type="text" required minlength="2" maxlength="200" placeholder="USTHB - Alger">
+          </div>
+          <div class="field field-full">
+            <label for="su-pass"><span data-i18n="password">Mot de passe</span> *</label>
+            <input id="su-pass" name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password">
+            <span class="hint" data-i18n="signup_pass_hint">10 caractères minimum, incluant majuscule, minuscule, chiffre et caractère spécial.</span>
+          </div>
+        </div>
+
+        <div id="signup-error"></div>
+
+        <div class="row between">
+          <a href="/login.html" class="btn outline" data-i18n="signup_already">Déjà un compte ? Se connecter</a>
+          <button type="submit" class="btn lg" id="signup-submit" data-i18n="signup_btn">Créer mon compte</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

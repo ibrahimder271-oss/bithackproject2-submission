@@ -1,7 +1,7 @@
 import { api, formatDateRange, formatDateTime, formatMoney } from './api.js';
 import { getLang, onLangChange, t, tl, translateStaticDom } from './i18n.js';
-import { initShell } from './shell.js';
-import { cfpBadge, esc, qs } from './ui.js';
+import { initShell, setSubbar } from './shell.js';
+import { cfpBadge, esc, eventCoverUrl, qs } from './ui.js';
 
 let loadedEvent = null;
 
@@ -72,22 +72,27 @@ function renderPublicEvent(ev) {
     : '';
 
   return `<section class="hero">
-    <div class="inner">
-      <div class="row mb-1">
-        <span class="chip brand">${esc(tl('eventType', ev.type))}</span>
-        <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
-        <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
+    <div class="inner hero-cover-grid">
+      <div>
+        <div class="row mb-1">
+          <span class="chip brand">${esc(tl('eventType', ev.type))}</span>
+          <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
+          <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
+        </div>
+        <h1>${esc(displayTitle)}</h1>
+        ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
+        <div class="meta">
+          <span>${esc(dateRange)}</span>
+          <span>${esc(ev.location || t('none'))}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
+          <span>${esc(ev.entity_name)}</span>
+        </div>
+        <div class="actions">
+          ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+          ${cfpOpen ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">${esc(t('ev_submit_btn'))}</a>` : ''}
+        </div>
       </div>
-      <h1>${esc(displayTitle)}</h1>
-      ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
-      <div class="meta">
-        <span>${esc(dateRange)}</span>
-        <span>${esc(ev.location || t('none'))}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
-        <span>${esc(ev.entity_name)}</span>
-      </div>
-      <div class="actions">
-        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
-        ${cfpOpen ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">${esc(t('ev_submit_btn'))}</a>` : ''}
+      <div class="hero-cover-frame">
+        <img src="${esc(eventCoverUrl(ev))}" alt="${esc(displayTitle)}">
       </div>
     </div>
   </section>
@@ -134,7 +139,9 @@ async function ensureEventAndRender(page, slug) {
     loadedEvent = res.event;
   }
   const lang = getLang();
-  document.title = `${(lang === 'en' && loadedEvent.title_en) ? loadedEvent.title_en : loadedEvent.title} — UBMA`;
+  const titleText = (lang === 'en' && loadedEvent.title_en) ? loadedEvent.title_en : loadedEvent.title;
+  document.title = `${titleText} — UBMA`;
+  setSubbar(`${tl('eventType', loadedEvent.type)} · ${titleText}`, `${formatDateRange(loadedEvent.start_date, loadedEvent.end_date)} · ${tl('eventFormat', loadedEvent.format || 'presential')}`);
   page.innerHTML = renderPublicEvent(loadedEvent);
 }
 
@@ -159,7 +166,13 @@ async function boot() {
     }
   });
 
-  if (ssrSlug && getLang() === 'fr') return;
+  if (ssrSlug && getLang() === 'fr') {
+    const ssrTitle = page.querySelector('h1')?.textContent?.trim();
+    const ssrChip = page.querySelector('.chip.brand')?.textContent?.trim();
+    const ssrDate = page.querySelector('.meta span')?.textContent?.trim() || '';
+    if (ssrTitle) setSubbar(`${ssrChip ? `${ssrChip} · ` : ''}${ssrTitle}`, ssrDate);
+    return;
+  }
 
   try {
     await ensureEventAndRender(page, slug);

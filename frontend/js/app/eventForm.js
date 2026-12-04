@@ -1,7 +1,7 @@
 import { api, fromLocalDateTimeInput, toLocalDateTimeInput } from '../api.js';
 import { t, tl } from '../i18n.js';
 import { icon } from '../icons.js';
-import { debounce, esc, formatErrorAlert, qs, qsa, toast } from '../ui.js';
+import { debounce, esc, EVENT_COVER_PRESETS, eventCoverUrl, formatErrorAlert, qs, qsa, toast } from '../ui.js';
 
 const EVENT_TYPES = [
   'conf_int', 'conf_nat', 'colloque_int', 'colloque_nat', 'ecole_thematique',
@@ -74,6 +74,27 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         <div class="field field-full">
           <label for="f-obj">${esc(t('evf_obj'))}</label>
           <textarea id="f-obj" name="objectives" ${postVal ? 'readonly' : ''}>${esc(ev?.objectives || '')}</textarea>
+        </div>
+        <div class="field field-full">
+          <label>Image de couverture (portail &amp; page événement)</label>
+          <input id="f-cover" name="cover_image" type="hidden" value="${esc(ev?.cover_image || '')}">
+          <div class="cover-presets" id="cover-presets">
+            ${EVENT_COVER_PRESETS.map((p) => `
+              <button type="button" class="cover-preset-btn" data-cover="${esc(p.url)}" aria-pressed="${String((ev?.cover_image || '') === p.url)}">
+                <img src="${esc(p.url)}" alt="${esc(p.label)}">
+                <span>${esc(p.label)}</span>
+              </button>`).join('')}
+          </div>
+          <div class="row mt-1">
+            <div class="cover-upload-preview">
+              <img id="cover-preview-img" src="${esc(eventCoverUrl(ev || { type: 'conf_nat' }))}" alt="Aperçu couverture">
+            </div>
+            <div class="stack-sm">
+              <label class="btn outline sm w-auto pointer" for="f-cover-file">${icon('upload', 'icon')} Importer une image (PNG/JPG/WEBP)</label>
+              <input id="f-cover-file" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only">
+              <span class="hint">Choisissez un visuel ci-dessus ou importez votre propre bannière (3 Mo max).</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -258,6 +279,7 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
       format: qs('#f-format', container).value,
       title: qs('#f-title', container).value.trim(),
       title_en: qs('#f-title-en', container).value.trim() || null,
+      cover_image: qs('#f-cover', container)?.value || null,
       description: qs('#f-desc', container).value.trim() || null,
       objectives: qs('#f-obj', container).value.trim() || null,
       entity_id: Number(qs('#f-entity', container).value) || null,
@@ -345,7 +367,44 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
 
   container.addEventListener('click', (e) => {
     if (e.target.closest('.remove-row')) e.target.closest('.row')?.remove();
+    const presetBtn = e.target.closest('.cover-preset-btn');
+    if (presetBtn) {
+      const url = presetBtn.dataset.cover;
+      const hidden = qs('#f-cover', container);
+      const preview = qs('#cover-preview-img', container);
+      if (hidden) hidden.value = url;
+      if (preview) preview.src = url;
+      qsa('.cover-preset-btn', container).forEach((b) => b.setAttribute('aria-pressed', String(b === presetBtn)));
+      if (currentId) debouncedSave();
+    }
   });
+
+  const coverFileInput = qs('#f-cover-file', container);
+  if (coverFileInput) {
+    coverFileInput.addEventListener('change', async () => {
+      const file = coverFileInput.files?.[0];
+      if (!file) return;
+      if (!currentId) {
+        const saved = await saveDraft(false);
+        if (!saved) { coverFileInput.value = ''; return; }
+      }
+      try {
+        const fd = new FormData();
+        fd.set('file', file);
+        const res = await api(`/api/events/${currentId}/cover`, { method: 'POST', body: fd });
+        const hidden = qs('#f-cover', container);
+        const preview = qs('#cover-preview-img', container);
+        if (hidden) hidden.value = res.cover_image;
+        if (preview) preview.src = res.cover_image;
+        qsa('.cover-preset-btn', container).forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        toast('Image de couverture enregistrée.', 'ok');
+      } catch (err) {
+        qs('#ev-form-error', container).innerHTML = formatErrorAlert(err);
+      } finally {
+        coverFileInput.value = '';
+      }
+    });
+  }
 
   qs('#add-theme-btn', container).addEventListener('click', () => {
     const row = document.createElement('div');

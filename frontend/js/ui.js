@@ -59,6 +59,23 @@ export function cfpBadge(ev) {
   return { label: tl('cfp', 'closed'), tone: '' };
 }
 
+export const EVENT_COVER_PRESETS = [
+  { url: '/assets/events/ai-conf.jpg', label: 'IA & Données' },
+  { url: '/assets/events/cyber-sec.jpg', label: 'Cybersécurité & Réseaux' },
+  { url: '/assets/events/engineering-workshop.jpg', label: 'Atelier & Ingénierie' },
+  { url: '/assets/events/science-research.jpg', label: 'Sciences & Amphithéâtre' },
+];
+
+export function eventCoverUrl(ev) {
+  if (ev?.cover_image) return ev.cover_image;
+  const hay = `${ev?.title || ''} ${ev?.title_en || ''} ${ev?.slug || ''}`.toLowerCase();
+  if (/cyber|sécurit|securit|syst|rés|res|crypto/.test(hay)) return '/assets/events/cyber-sec.jpg';
+  if (/\bia\b|\bai\b|intelligen|informati|data|taln|nlp/.test(hay)) return '/assets/events/ai-conf.jpg';
+  if (/workshop|atelier|méca|meca|embarqu|robot|génie|genie|auto/.test(hay)) return '/assets/events/engineering-workshop.jpg';
+  if (ev?.type === 'workshop' || ev?.type === 'journee_etude') return '/assets/events/engineering-workshop.jpg';
+  return '/assets/events/science-research.jpg';
+}
+
 export function renderTimeline(steps = []) {
   if (!steps.length) return `<p class="muted small">${esc(t('none'))}</p>`;
   return `<ol class="timeline">${steps.map((s, idx) => {

@@ -2,7 +2,7 @@ import { api, formatDateRange } from './api.js';
 import { getLang, t, tl, translateStaticDom } from './i18n.js';
 import { icon } from './icons.js';
 import { initShell } from './shell.js';
-import { cfpBadge, esc, qs, qsa } from './ui.js';
+import { cfpBadge, esc, eventCoverUrl, qs, qsa } from './ui.js';
 
 let allEvents = [];
 let activeFilter = 'all';
@@ -57,7 +57,11 @@ function renderEvents() {
     const mainTitle = useEn ? ev.title_en : ev.title;
     const rawSub = useEn ? ev.title : ev.title_en;
     const subTitle = rawSub && rawSub !== mainTitle ? rawSub : '';
+    const cover = eventCoverUrl(ev);
     return `<a href="/e/${encodeURIComponent(ev.slug)}" class="card card-interactive">
+      <div class="event-card-cover">
+        <img src="${esc(cover)}" alt="${esc(mainTitle)}" loading="lazy">
+      </div>
       <div class="stack-sm">
         <div class="row between">
           <span class="chip brand">${esc(typeLabel)}</span>

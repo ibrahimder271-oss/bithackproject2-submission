@@ -8,8 +8,9 @@ import { notify, notifyUser } from '@/lib/notify';
 import { config } from '@/lib/config';
 import { invalidatePublic } from '@/lib/cache';
 import { enforce, MIN } from '@/lib/rateLimit';
+import { COMMITTEE_ROLE_LABELS } from '@/lib/labels';
 
-/** EV-03 — Ajout d'un membre interne ou externe ; un externe reçoit une invitation */
+/** EV-05 / EV-06 — Ajout d'un membre (comité scientifique ou d'organisation, interne ou externe) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
@@ -19,9 +20,12 @@ export const POST = route(async (request, ctx) => {
   const ip = clientIp(request);
   const now = nowSql();
 
-  if (data.role === 'chair') {
-    const chair = await one(`SELECT id FROM committee_members WHERE event_id = ? AND role = 'chair'`, [event.id]);
-    if (chair) throw conflict('Le comité a déjà un président.');
+  if (data.role === 'chair' || data.role === 'org_chair') {
+    const chair = await one(
+      `SELECT id FROM committee_members WHERE event_id = ? AND committee = ? AND role = ?`,
+      [event.id, data.committee, data.role],
+    );
+    if (chair) throw conflict('Ce comité a déjà un président.');
   }
 
   let target = await one('SELECT id, role, is_active, password_hash FROM users WHERE email = ?', [data.email]);
@@ -37,7 +41,6 @@ export const POST = route(async (request, ctx) => {
     target = { id: res.insertId, password_hash: null };
     inviteLink = `/invite.html#token=${token}`;
   } else if (data.is_external && !target.password_hash) {
-    // Compte invité pas encore activé : nouveau lien
     const token = randomToken(32);
     await exec('UPDATE users SET invite_token_hash = ?, invite_expires_at = ? WHERE id = ?',
       [sha256(token), toSqlDateTime(Date.now() + 14 * 24 * 3600 * 1000), target.id]);
@@ -45,26 +48,29 @@ export const POST = route(async (request, ctx) => {
   }
 
   const res = await exec(
-    `INSERT INTO committee_members (event_id, user_id, role, affiliation, is_external, invited_at, accepted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [event.id, target.id, data.role, data.affiliation, data.is_external ? 1 : 0, now, inviteLink ? null : now],
+    `INSERT INTO committee_members (event_id, user_id, committee, role, affiliation, is_external, invited_at, accepted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [event.id, target.id, data.committee, data.role, data.affiliation, data.is_external ? 1 : 0, now, inviteLink ? null : now],
   );
-  await audit({ eventId: event.id, actorId: user.id, action: 'committee.added', targetType: 'event', targetId: event.id,
-    details: { member: data.full_name, role: data.role, external: data.is_external }, ip });
+  await audit({
+    eventId: event.id, actorId: user.id, action: 'committee.added', targetType: 'event', targetId: event.id,
+    details: { member: data.full_name, committee: data.committee, role: data.role, external: data.is_external }, ip,
+  });
 
-  const roleLabel = data.role === 'chair' ? 'président(e)' : 'évaluateur(trice)';
+  const roleLabel = COMMITTEE_ROLE_LABELS[data.role] || data.role;
+  const committeeLabel = data.committee === 'organization' ? "comité d'organisation" : 'comité scientifique';
   if (inviteLink) {
     await notify({
       email: data.email,
-      subject: `Invitation au comité scientifique — ${event.title}`,
-      body: `Bonjour ${data.full_name},\n${event.organizer_name} vous invite à rejoindre le comité scientifique de « ${event.title} » en tant que ${roleLabel}.\nActivez votre espace (lien valable 14 jours) :`,
+      subject: `Invitation au ${committeeLabel} — ${event.title}`,
+      body: `Bonjour ${data.full_name},\n${event.organizer_name} vous invite à rejoindre le ${committeeLabel} de « ${event.title} » en tant que ${roleLabel}.\nActivez votre espace (lien valable 14 jours) :`,
       link: inviteLink,
     });
   } else {
-    await notifyUser(target.id, `Comité scientifique — ${event.title}`,
-      `Vous avez été ajouté(e) au comité scientifique de « ${event.title} » en tant que ${roleLabel}.`, '/app.html#/reviews');
+    await notifyUser(target.id, `${committeeLabel} — ${event.title}`,
+      `Vous avez été ajouté(e) au ${committeeLabel} de « ${event.title} » en tant que ${roleLabel}.`,
+      data.role === 'volunteer' || data.role === 'logistics' ? '/app.html#/checkin' : '/app.html#/reviews');
   }
   invalidatePublic();
-  // En mode démo uniquement, le lien est renvoyé à l'organisateur pour la démonstration (sinon : e-mail seulement)
   return json({ id: res.insertId, invited: !!inviteLink, invite_link: config().demoMode ? inviteLink : undefined }, { status: 201 });
 });

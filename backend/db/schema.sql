@@ -12,9 +12,9 @@ USE r6_manifestations;
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS mock_asjp_records, mock_bib_records, mock_r13_reservations, mock_r13_rooms,
   accommodation_bookings, accommodation_offers, notifications, audit_log, generated_documents,
-  webhook_events, payment_attempts, registrations, event_fees, program_items, program_sessions,
+  webhook_events, payment_attempts, registrations, event_fees, invited_speakers, program_items, program_sessions,
   review_scores, review_assignments, review_criteria, submission_files, submission_authors,
-  submissions, committee_members, themes, event_validations, events, users, entities;
+  submissions, committee_members, themes, event_validations, events, university_calendar, event_types, users, entities;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------------
@@ -34,11 +34,36 @@ CREATE TABLE entities (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
+-- Référentiel des types d'événements et délais (RG-02, RG-14, géré par N3)
+-- ---------------------------------------------------------------------
+CREATE TABLE event_types (
+  code           VARCHAR(30) PRIMARY KEY,
+  label_fr       VARCHAR(120) NOT NULL,
+  label_en       VARCHAR(120) NOT NULL,
+  label_ar       VARCHAR(120) NOT NULL,
+  scope          ENUM('local','national','international') NOT NULL,
+  min_lead_days  SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+  is_active      TINYINT(1) NOT NULL DEFAULT 1,
+  position       SMALLINT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- Calendrier universitaire (RG-03 : jours fériés, vacances, examens)
+-- ---------------------------------------------------------------------
+CREATE TABLE university_calendar (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title       VARCHAR(200) NOT NULL,
+  kind        ENUM('holiday','vacation','exam') NOT NULL,
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  INDEX idx_calendar_dates (start_date, end_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
 -- Utilisateurs. Rôles globaux du CDC v6 :
 --  A1 étudiant · A2 enseignant · A3 personnel ATS · N1 département
 --  N2 faculté · N3 rectorat · N4 directeur de laboratoire · EXT externe
--- Les rôles « évaluateur » / « auteur » sont PAR ÉVÉNEMENT
--- (committee_members / submissions), pas globaux.
+-- Les rôles « évaluateur » / « auteur » / comité d'organisation sont PAR ÉVÉNEMENT.
 -- ---------------------------------------------------------------------
 CREATE TABLE users (
   id                 INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -63,14 +88,19 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- Événements (EV-01 … EV-06)
--- Statuts : draft → submitted (attente N2) → n2_approved (attente N3)
---           → validated (publié) → closed ; returned = refus avec motif
+-- Événements (M1 : EV-01 … EV-10)
+-- Circuit selon la portée (RG-02) :
+--   local         : draft → submitted (N1/N4) → n1_approved (N2 final) → validated
+--   nat / intl    : draft → submitted (N1/N4) → n1_approved (N2) → n2_approved (N3) → validated
+--   faculté org   : draft → n1_approved (N2) → ...
+--   rectorat org  : draft → n2_approved (N3) → validated
 -- ---------------------------------------------------------------------
 CREATE TABLE events (
   id                        INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   slug                      VARCHAR(120) NOT NULL,
-  type                      ENUM('conf_nat','conf_int','journee_etude','workshop','seminaire') NOT NULL,
+  type                      VARCHAR(30) NOT NULL,
+  scope                     ENUM('local','national','international') NOT NULL DEFAULT 'local',
+  format                    ENUM('presential','hybrid','online') NOT NULL DEFAULT 'presential',
   title                     VARCHAR(250) NOT NULL,
   title_en                  VARCHAR(250) NULL,
   description               TEXT NULL,
@@ -83,15 +113,18 @@ CREATE TABLE events (
   location                  VARCHAR(250) NULL,
   room_code                 VARCHAR(30) NULL,
   room_reservation_ref      VARCHAR(40) NULL,
+  max_capacity              SMALLINT UNSIGNED NULL,
   estimated_budget          DECIMAL(12,2) NULL,
+  budget_breakdown          TEXT NULL,
   allocated_budget          DECIMAL(12,2) NULL,
   budget_code               VARCHAR(40) NULL,
   resources_allocated       TEXT NULL,
-  status                    ENUM('draft','submitted','n2_approved','validated','returned','closed') NOT NULL DEFAULT 'draft',
+  status                    ENUM('draft','submitted','n1_approved','n2_approved','validated','returned','closed','cancelled','postponed') NOT NULL DEFAULT 'draft',
   return_reason             TEXT NULL,
   cfp_open_date             DATETIME NULL,
   cfp_deadline              DATETIME NULL,
   review_deadline           DATETIME NULL,
+  author_reg_deadline       DATE NULL,
   submission_format         VARCHAR(500) NULL,
   reviewers_per_submission  TINYINT UNSIGNED NOT NULL DEFAULT 2,
   assignment_done_at        DATETIME NULL,
@@ -106,6 +139,7 @@ CREATE TABLE events (
   updated_at                DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_events_slug (slug),
   INDEX idx_events_status (status),
+  INDEX idx_events_type (type),
   INDEX idx_events_organizer (organizer_id),
   INDEX idx_events_entity (entity_id),
   INDEX idx_events_dates (start_date, end_date),
@@ -115,11 +149,11 @@ CREATE TABLE events (
   CONSTRAINT chk_events_reviewers CHECK (reviewers_per_submission BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Avis motivés N2 / N3 (EV-02, W1)
+-- Avis motivés N1/N4, N2, N3 (EV-03, W1)
 CREATE TABLE event_validations (
   id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id          INT UNSIGNED NOT NULL,
-  level             ENUM('N2','N3') NOT NULL,
+  level             ENUM('N1','N4','N2','N3') NOT NULL,
   decision          ENUM('approved','rejected') NOT NULL,
   opinion           TEXT NOT NULL,
   resources         TEXT NULL,
@@ -142,23 +176,24 @@ CREATE TABLE themes (
   CONSTRAINT fk_themes_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Comité scientifique (EV-03) — rôle PAR événement
+-- Comités scientifique et d'organisation (EV-05, EV-06, RG-17) — rôle PAR événement
 CREATE TABLE committee_members (
   id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id     INT UNSIGNED NOT NULL,
   user_id      INT UNSIGNED NOT NULL,
-  role         ENUM('chair','reviewer') NOT NULL,
+  committee    ENUM('scientific','organization') NOT NULL DEFAULT 'scientific',
+  role         ENUM('chair','reviewer','org_chair','treasurer','logistics','communication','volunteer') NOT NULL,
   affiliation  VARCHAR(200) NOT NULL,
   is_external  TINYINT(1) NOT NULL DEFAULT 0,
   invited_at   DATETIME NOT NULL,
   accepted_at  DATETIME NULL,
-  UNIQUE KEY uq_committee (event_id, user_id),
+  UNIQUE KEY uq_committee (event_id, user_id, committee),
   INDEX idx_committee_user (user_id),
   CONSTRAINT fk_committee_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
   CONSTRAINT fk_committee_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Critères pondérés de notation (CO-05)
+-- Critères pondérés de notation (CO-06)
 CREATE TABLE review_criteria (
   id        INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id  INT UNSIGNED NOT NULL,
@@ -170,25 +205,31 @@ CREATE TABLE review_criteria (
   CONSTRAINT chk_criteria_weight CHECK (weight > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Soumissions (CO-02 … CO-08)
+-- Soumissions (CO-01 … CO-10)
 CREATE TABLE submissions (
-  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  event_id         INT UNSIGNED NOT NULL,
-  number           VARCHAR(30) NOT NULL,
-  submitter_id     INT UNSIGNED NOT NULL,
-  theme_id         INT UNSIGNED NOT NULL,
-  title            VARCHAR(300) NOT NULL,
-  abstract         TEXT NOT NULL,
-  keywords         VARCHAR(400) NOT NULL,
-  status           ENUM('submitted','under_review','reviewed','accepted','rejected','minor_revision','revised') NOT NULL DEFAULT 'submitted',
-  decision         ENUM('accepted','rejected','minor_revision') NULL,
-  decision_comment TEXT NULL,
-  decided_by       INT UNSIGNED NULL,
-  decided_at       DATETIME NULL,
-  current_version  SMALLINT UNSIGNED NOT NULL DEFAULT 1,
-  has_final        TINYINT(1) NOT NULL DEFAULT 0,
-  asjp_doi         VARCHAR(80) NULL,
-  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id          INT UNSIGNED NOT NULL,
+  number            VARCHAR(30) NOT NULL,
+  submitter_id      INT UNSIGNED NOT NULL,
+  theme_id          INT UNSIGNED NOT NULL,
+  title             VARCHAR(300) NOT NULL,
+  abstract          TEXT NOT NULL,
+  keywords          VARCHAR(400) NOT NULL,
+  language          ENUM('fr','en','ar') NOT NULL DEFAULT 'fr',
+  preferred_format  ENUM('oral','poster') NOT NULL DEFAULT 'oral',
+  status            ENUM('submitted','under_review','reviewed','accepted','rejected','minor_revision','revised','withdrawn') NOT NULL DEFAULT 'submitted',
+  decision          ENUM('accepted','rejected','minor_revision') NULL,
+  accepted_format   ENUM('oral','poster') NULL,
+  decision_comment  TEXT NULL,
+  decided_by        INT UNSIGNED NULL,
+  decided_at        DATETIME NULL,
+  withdrawn_reason  VARCHAR(250) NULL,
+  withdrawn_at      DATETIME NULL,
+  similarity_score  DECIMAL(4,1) NULL,
+  current_version   SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  has_final         TINYINT(1) NOT NULL DEFAULT 0,
+  asjp_doi          VARCHAR(80) NULL,
+  created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_submissions_number (number),
   INDEX idx_submissions_event (event_id, status),
   INDEX idx_submissions_submitter (submitter_id),
@@ -228,17 +269,19 @@ CREATE TABLE submission_files (
   CONSTRAINT fk_sub_files_submission FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Assignation + évaluation (CO-03, CO-05, CO-06)
+-- Assignation + évaluation (CO-03 … CO-07)
 CREATE TABLE review_assignments (
   id                    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   submission_id         INT UNSIGNED NOT NULL,
   reviewer_id           INT UNSIGNED NOT NULL,
-  status                ENUM('assigned','completed') NOT NULL DEFAULT 'assigned',
+  status                ENUM('assigned','completed','coi_declined') NOT NULL DEFAULT 'assigned',
+  coi_reason            VARCHAR(500) NULL,
   assigned_at           DATETIME NOT NULL,
   due_at                DATETIME NULL,
   reminder_count        SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   last_reminded_at      DATETIME NULL,
   overall_score         DECIMAL(5,2) NULL,
+  recommendation        ENUM('accept','minor_revision','reject') NULL,
   comment_to_authors    TEXT NULL,
   comment_confidential  TEXT NULL,
   completed_at          DATETIME NULL,
@@ -259,53 +302,79 @@ CREATE TABLE review_scores (
   CONSTRAINT chk_scores_range CHECK (score >= 0 AND score <= 10)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Programme détaillé (EV-06)
+-- Programme détaillé (PR-01 … PR-04, RG-16)
 CREATE TABLE program_sessions (
-  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  event_id   INT UNSIGNED NOT NULL,
-  title      VARCHAR(200) NOT NULL,
-  day        DATE NOT NULL,
-  start_time TIME NOT NULL,
-  end_time   TIME NOT NULL,
-  room       VARCHAR(100) NULL,
-  chair_name VARCHAR(150) NULL,
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id      INT UNSIGNED NOT NULL,
+  title         VARCHAR(200) NOT NULL,
+  session_type  ENUM('oral','poster','keynote') NOT NULL DEFAULT 'oral',
+  day           DATE NOT NULL,
+  start_time    TIME NOT NULL,
+  end_time      TIME NOT NULL,
+  room          VARCHAR(100) NULL,
+  visio_url     VARCHAR(500) NULL,
+  chair_name    VARCHAR(150) NULL,
   INDEX idx_sessions_event (event_id, day, start_time),
   CONSTRAINT fk_sessions_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Conférenciers invités (PR-02, PR-05)
+CREATE TABLE invited_speakers (
+  id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id            INT UNSIGNED NOT NULL,
+  full_name           VARCHAR(150) NOT NULL,
+  email               VARCHAR(190) NULL,
+  affiliation         VARCHAR(200) NOT NULL,
+  talk_title          VARCHAR(300) NOT NULL,
+  delivery_mode       ENUM('presential','remote') NOT NULL DEFAULT 'presential',
+  travel_cost         DECIMAL(10,2) NOT NULL DEFAULT 0,
+  accommodation_cost  DECIMAL(10,2) NOT NULL DEFAULT 0,
+  registration_id     INT UNSIGNED NULL,
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_speakers_event (event_id),
+  CONSTRAINT fk_speakers_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE program_items (
   id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   session_id     INT UNSIGNED NOT NULL,
-  submission_id  INT UNSIGNED NOT NULL,
+  submission_id  INT UNSIGNED NULL,
+  speaker_id     INT UNSIGNED NULL,
   presenter_name VARCHAR(150) NOT NULL,
+  delivery_mode  ENUM('presential','remote') NOT NULL DEFAULT 'presential',
   start_time     TIME NOT NULL,
   end_time       TIME NOT NULL,
   UNIQUE KEY uq_program_submission (submission_id),
   INDEX idx_items_session (session_id, start_time),
   CONSTRAINT fk_items_session FOREIGN KEY (session_id) REFERENCES program_sessions(id) ON DELETE CASCADE,
-  CONSTRAINT fk_items_submission FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  CONSTRAINT fk_items_submission FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_items_speaker FOREIGN KEY (speaker_id) REFERENCES invited_speakers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Tarifs par catégorie (IN-01)
+-- Tarifs par catégorie (IN-01, RG-09 : présentiel et en ligne)
 CREATE TABLE event_fees (
-  event_id  INT UNSIGNED NOT NULL,
-  category  ENUM('presenter','listener','student') NOT NULL,
-  amount    DECIMAL(10,2) NOT NULL,
+  event_id       INT UNSIGNED NOT NULL,
+  category       ENUM('presenter','listener','student') NOT NULL,
+  amount         DECIMAL(10,2) NOT NULL,
+  amount_online  DECIMAL(10,2) NULL,
   PRIMARY KEY (event_id, category),
   CONSTRAINT fk_fees_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
   CONSTRAINT chk_fees_amount CHECK (amount >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Inscriptions (IN-01 … IN-06). UNIQUE(event_id,email) : jamais de doublon.
+-- Inscriptions (IN-01 … IN-06, RG-12, RG-16). UNIQUE(event_id,email) : jamais de doublon.
 CREATE TABLE registrations (
   id                 INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id           INT UNSIGNED NOT NULL,
   user_id            INT UNSIGNED NULL,
-  category           ENUM('presenter','listener','student') NOT NULL,
+  category           ENUM('presenter','listener','student','speaker','volunteer') NOT NULL,
+  attendance_mode    ENUM('presential','online') NOT NULL DEFAULT 'presential',
   full_name          VARCHAR(150) NOT NULL,
   email              VARCHAR(190) NOT NULL,
   phone              VARCHAR(30) NULL,
   institution        VARCHAR(200) NOT NULL,
+  consent_given      TINYINT(1) NOT NULL DEFAULT 1,
+  consent_at         DATETIME NULL,
   amount             DECIMAL(10,2) NOT NULL,
   status             ENUM('pending_payment','paid','cancelled') NOT NULL DEFAULT 'pending_payment',
   access_token_hash  CHAR(64) NOT NULL,     -- le participant externe accède à son dossier sans compte
@@ -355,11 +424,11 @@ CREATE TABLE webhook_events (
   INDEX idx_webhook_ref (transaction_ref)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Documents générés : reçu / badge / attestation / actes / rapports (QR vérifiable)
+-- Documents générés (D-01 … D-05, RG-11 : tous avec QR vérifiable)
 CREATE TABLE generated_documents (
   id                 INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  type               ENUM('receipt','badge','attestation','proceedings','review_report','final_report') NOT NULL,
-  target_type        ENUM('registration','submission','event') NOT NULL,
+  type               ENUM('receipt','badge','attestation','comm_attestation','reviewer_attestation','org_attestation','volunteer_attestation','program_pdf','abstracts_book','participants_list','attendance_sheet','proceedings','review_report','final_report') NOT NULL,
+  target_type        ENUM('registration','submission','event','committee','assignment','session') NOT NULL,
   target_id          INT UNSIGNED NOT NULL,
   event_id           INT UNSIGNED NOT NULL,
   verification_code  CHAR(20) NOT NULL,
@@ -372,7 +441,7 @@ CREATE TABLE generated_documents (
   CONSTRAINT fk_doc_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Journal horodaté (validations, décisions, paiements, pointages…)
+-- Journal horodaté (validations, décisions, paiements, pointages, modifications programme…)
 CREATE TABLE audit_log (
   id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id     INT UNSIGNED NULL,
@@ -404,7 +473,7 @@ CREATE TABLE notifications (
   CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Hébergement en résidence universitaire (IN-07, bonus M6)
+-- Hébergement en résidence universitaire (IN-06, bonus M6)
 CREATE TABLE accommodation_offers (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id         INT UNSIGNED NOT NULL,

@@ -3,7 +3,7 @@ import { audit, eventLog } from './audit.js';
 import { notifyUser } from './notify.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { checkEventComplete } from './validation.js';
-import { canCreateEvent, loadEvent } from './rbac.js';
+import { canCreateEvent, loadEvent, validationCircuit } from './rbac.js';
 import { eventTimeline, closureTimeline } from './timeline.js';
 import { cached, invalidatePublic } from './cache.js';
 import { checkAvailability, reserve } from './mocks/r13.js';
@@ -25,13 +25,43 @@ function slugify(title) {
   return `${base || 'evenement'}-${randomCode(5).toLowerCase()}`;
 }
 
+function defaultAuthorRegDeadline(startDate) {
+  if (!startDate) return null;
+  const ms = Date.parse(`${startDate}T00:00:00Z`) - 15 * 86400000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 async function eventChildren(eventId, conn = null) {
   const [themes, fees, criteria] = await Promise.all([
     query('SELECT id, title, title_en FROM themes WHERE event_id = ? ORDER BY position, id', [eventId], conn),
-    query('SELECT category, amount FROM event_fees WHERE event_id = ?', [eventId], conn),
+    query('SELECT category, amount, amount_online FROM event_fees WHERE event_id = ?', [eventId], conn),
     query('SELECT id, label, weight FROM review_criteria WHERE event_id = ? ORDER BY position, id', [eventId], conn),
   ]);
   return { themes, fees, criteria };
+}
+
+/** Contrôles RG-03 (calendrier universitaire) et RG-15 (chevauchement faculté) */
+export async function checkEventWarnings(ev) {
+  if (!ev?.start_date || !ev?.end_date) return { calendar: [], overlaps: [] };
+  const [calendar, overlaps] = await Promise.all([
+    query(
+      `SELECT id, title, kind, start_date, end_date FROM university_calendar
+        WHERE start_date <= ? AND end_date >= ? ORDER BY start_date`,
+      [ev.end_date, ev.start_date],
+    ),
+    ['national', 'international'].includes(ev.scope) && ev.entity_faculty_id
+      ? query(
+        `SELECT e.id, e.title, e.type, e.start_date, e.end_date, en.name AS entity_name
+           FROM events e JOIN entities en ON en.id = e.entity_id
+          WHERE e.id <> ? AND en.faculty_id = ?
+            AND e.scope IN ('national','international')
+            AND e.status IN ('submitted','n1_approved','n2_approved','validated')
+            AND e.start_date <= ? AND e.end_date >= ?`,
+        [ev.id, ev.entity_faculty_id, ev.end_date, ev.start_date],
+      )
+      : [],
+  ]);
+  return { calendar, overlaps };
 }
 
 /** EV-01 — Création / sauvegarde du brouillon (sauvegarde automatique côté client) */
@@ -42,29 +72,49 @@ export async function saveEvent(user, eventId, data, access, ip) {
     if (!event) throw notFound('Événement introuvable.');
     if (!access?.manage) throw forbidden();
   } else if (!canCreateEvent(user)) {
-    throw forbidden("Seuls les enseignants (A2) et directeurs de laboratoire (N4) peuvent proposer un événement.");
+    throw forbidden("Seuls les enseignants (A2), chefs de département (N1) et directeurs de laboratoire (N4) peuvent proposer un événement.");
   }
 
-  const lockedStatus = event && ['submitted', 'n2_approved'].includes(event.status);
+  const lockedStatus = event && ['submitted', 'n1_approved', 'n2_approved'].includes(event.status);
   if (lockedStatus) throw conflict('Le dossier est en cours de validation : modification impossible.');
   if (event?.status === 'closed') throw conflict('Événement clôturé.');
   const postValidation = event?.status === 'validated';
+
+  const typeRow = await one('SELECT code, scope, min_lead_days, is_active FROM event_types WHERE code = ?', [data.type]);
+  if (!typeRow || !typeRow.is_active) throw badRequest("Type d'événement inconnu ou désactivé par le rectorat (RG-02).");
 
   if (data.entity_id) {
     const ent = await one('SELECT id FROM entities WHERE id = ?', [data.entity_id]);
     if (!ent) throw badRequest('Entité organisatrice inconnue.');
   }
 
+  const computedAuthorDeadline = data.author_reg_deadline ?? (data.start_date ? defaultAuthorRegDeadline(data.start_date) : undefined);
+
   const fields = {
-    type: data.type, title: data.title, title_en: data.title_en, description: data.description,
-    description_en: data.description_en, objectives: data.objectives, entity_id: data.entity_id ?? user.entity_id,
-    start_date: data.start_date, end_date: data.end_date, location: data.location, room_code: data.room_code,
-    estimated_budget: data.estimated_budget, cfp_open_date: data.cfp_open_date, cfp_deadline: data.cfp_deadline,
-    review_deadline: data.review_deadline, submission_format: data.submission_format,
+    type: data.type,
+    scope: typeRow.scope,
+    format: data.format,
+    title: data.title,
+    title_en: data.title_en,
+    description: data.description,
+    description_en: data.description_en,
+    objectives: data.objectives,
+    entity_id: data.entity_id ?? user.entity_id,
+    start_date: data.start_date,
+    end_date: data.end_date,
+    location: data.location,
+    room_code: data.room_code,
+    max_capacity: data.max_capacity,
+    estimated_budget: data.estimated_budget,
+    budget_breakdown: data.budget_breakdown ? JSON.stringify(data.budget_breakdown) : undefined,
+    cfp_open_date: data.cfp_open_date,
+    cfp_deadline: data.cfp_deadline,
+    review_deadline: data.review_deadline,
+    author_reg_deadline: computedAuthorDeadline,
+    submission_format: data.submission_format,
     reviewers_per_submission: data.reviewers_per_submission,
   };
-  // Après validation N3, seuls les champs « éditoriaux » restent modifiables (le reste exigerait une nouvelle validation)
-  const allowed = postValidation ? [...EDITABLE_ALWAYS, 'room_code'] : Object.keys(fields);
+  const allowed = postValidation ? [...EDITABLE_ALWAYS, 'room_code', 'max_capacity'] : Object.keys(fields);
   const entries = Object.entries(fields).filter(([k, v]) => allowed.includes(k) && v !== undefined);
   if (!event && !fields.entity_id) throw badRequest("L'entité organisatrice est obligatoire.");
 
@@ -86,7 +136,6 @@ export async function saveEvent(user, eventId, data, access, ip) {
         }
       }
     } else if (entries.length) {
-      // Colonnes issues d'une liste blanche codée en dur ; valeurs toujours paramétrées
       await exec(
         `UPDATE events SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`,
         [...entries.map(([, v]) => v ?? null), evId],
@@ -98,9 +147,11 @@ export async function saveEvent(user, eventId, data, access, ip) {
     if (data.themes && postValidation) await upsertThemes(evId, data.themes, conn, { allowDelete: false });
     if (data.fees && !postValidation) {
       for (const cat of ['presenter', 'listener', 'student']) {
+        const onlineFee = data.fees[`${cat}_online`] ?? null;
         await exec(
-          `INSERT INTO event_fees (event_id, category, amount) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE amount = VALUES(amount)`,
-          [evId, cat, data.fees[cat]], conn,
+          `INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE amount = VALUES(amount), amount_online = VALUES(amount_online)`,
+          [evId, cat, data.fees[cat], onlineFee], conn,
         );
       }
     }
@@ -119,8 +170,9 @@ export async function saveEvent(user, eventId, data, access, ip) {
       if (r.ok) await exec('UPDATE events SET room_reservation_ref = ? WHERE id = ?', [r.reference, id]);
     }
   }
+  const warnings = await checkEventWarnings(fresh);
   invalidatePublic();
-  return { id, slug: fresh.slug, status: fresh.status, room_warning: roomWarning };
+  return { id, slug: fresh.slug, status: fresh.status, scope: fresh.scope, room_warning: roomWarning, warnings };
 }
 
 async function upsertThemes(eventId, themes, conn, { allowDelete = true } = {}) {
@@ -185,46 +237,76 @@ async function upsertAccommodation(eventId, offers, conn) {
   }
 }
 
-async function usersWithRole(role, facultyId = null) {
-  if (role === 'N2') {
+async function validatorsForLevel(level, event) {
+  if (level === 'N1_N4') {
+    return query(
+      `SELECT u.id FROM users u JOIN entities en ON en.id = u.entity_id
+        WHERE u.is_active = 1 AND ((u.role = 'N4' AND en.id = ?) OR (u.role = 'N1' AND (en.id = ? OR en.department_id = ?)))`,
+      [event.entity_id, event.entity_department_id || event.entity_id, event.entity_department_id || 0],
+    );
+  }
+  if (level === 'N2') {
     return query(
       `SELECT u.id FROM users u JOIN entities en ON en.id = u.entity_id
         WHERE u.role = 'N2' AND u.is_active = 1 AND (en.id = ? OR en.faculty_id = ?)`,
-      [facultyId, facultyId],
+      [event.entity_faculty_id, event.entity_faculty_id],
     );
   }
-  return query('SELECT id FROM users WHERE role = ? AND is_active = 1', [role]);
+  return query("SELECT id FROM users WHERE role = 'N3' AND is_active = 1");
 }
 
-/** W1 étape 1 — Soumission de la proposition (accusé de réception horodaté) */
+/** W1 étape 1 — Soumission de la proposition (contrôle RG-14 et routage selon RG-02) */
 export async function submitEvent(user, event, ip) {
   if (!['draft', 'returned'].includes(event.status)) throw conflict('Cette proposition a déjà été soumise.');
   const children = await eventChildren(event.id);
-  const errors = checkEventComplete(event, children);
-  if (errors.length) throw badRequest('Proposition incomplète.', errors);
+  const typeRow = await one('SELECT scope, min_lead_days, is_active FROM event_types WHERE code = ?', [event.type]);
+  if (!typeRow || !typeRow.is_active) throw badRequest("Type d'événement invalide ou inactif (RG-02).");
+
+  const errors = checkEventComplete(event, children, { minLeadDays: Number(typeRow.min_lead_days) });
+  if (errors.length) throw badRequest('Proposition incomplète ou délai minimal non respecté.', errors);
+
   if (event.room_code) {
     const avail = await checkAvailability(event.room_code, event.start_date, event.end_date);
     if (!avail.available) throw conflict('La salle choisie est déjà réservée sur ces dates (R13). Choisissez-en une autre.');
   }
+
+  const circuit = validationCircuit(typeRow.scope, event.entity_type);
+  const firstStep = circuit[0];
+  const initialStatus = firstStep === 'N1_N4' ? 'submitted' : firstStep === 'N2' ? 'n1_approved' : 'n2_approved';
+  const authorDeadline = event.author_reg_deadline || defaultAuthorRegDeadline(event.start_date);
   const now = nowSql();
-  await exec(`UPDATE events SET status = 'submitted', submitted_at = ?, return_reason = NULL WHERE id = ?`, [now, event.id]);
-  await audit({ eventId: event.id, actorId: user.id, action: 'event.submitted', targetType: 'event', targetId: event.id, details: { estimated_budget: event.estimated_budget }, ip });
+
+  await exec(
+    `UPDATE events SET status = ?, scope = ?, author_reg_deadline = COALESCE(author_reg_deadline, ?), submitted_at = ?, return_reason = NULL WHERE id = ?`,
+    [initialStatus, typeRow.scope, authorDeadline, now, event.id],
+  );
+  await audit({
+    eventId: event.id, actorId: user.id, action: 'event.submitted', targetType: 'event', targetId: event.id,
+    details: { estimated_budget: event.estimated_budget, circuit }, ip,
+  });
+
+  const stepDesc = firstStep === 'N1_N4' ? 'au département / laboratoire (N1/N4)' : firstStep === 'N2' ? 'à la faculté (N2)' : 'au rectorat (N3)';
   await notifyUser(user.id, `Accusé de réception — ${event.title}`,
-    `Votre proposition « ${event.title} » a été reçue le ${now} (UTC) et transmise à la faculté (N2) pour avis.`,
+    `Votre proposition « ${event.title} » a été reçue le ${now} (UTC) et transmise ${stepDesc} pour avis.`,
     `/app.html#/events/${event.id}`);
-  for (const u of await usersWithRole('N2', event.entity_faculty_id)) {
+  for (const u of await validatorsForLevel(firstStep, event)) {
     await notifyUser(u.id, `Proposition à examiner — ${event.title}`,
-      `Une nouvelle proposition (${EVENT_TYPE_LABELS[event.type]}, budget prévisionnel ${formatMoney(event.estimated_budget)}) attend votre avis motivé.`,
+      `Une nouvelle proposition (${EVENT_TYPE_LABELS[event.type] || event.type}, budget prévisionnel ${formatMoney(event.estimated_budget)}) attend votre avis motivé.`,
       `/app.html#/events/${event.id}`);
   }
-  return { status: 'submitted', submitted_at: now };
+  const warnings = await checkEventWarnings(await loadEvent(event.id));
+  return { status: initialStatus, submitted_at: now, circuit, warnings };
 }
 
-/** EV-02 / W1 étapes 2-3 — Avis N2 puis validation finale N3 */
+/** EV-03 / W1 — Validation selon la portée (N1/N4 → N2 [→ N3]) */
 export async function validateEvent(user, event, access, data, ip) {
-  const level = access.validateN2 ? 'N2' : access.validateN3 ? 'N3' : null;
+  const level = access.validateN1 ? (user.role === 'N4' ? 'N4' : 'N1') : access.validateN2 ? 'N2' : access.validateN3 ? 'N3' : null;
   if (!level) throw forbidden("Vous n'êtes pas habilité à valider cette proposition à ce stade.");
-  if (level === 'N3' && data.decision === 'approved' && (data.allocated_budget == null || !data.budget_code)) {
+
+  const circuit = validationCircuit(event.scope, event.entity_type);
+  const isFinal = (level === 'N3') || (level === 'N2' && !circuit.includes('N3'));
+
+  if (isFinal && data.decision === 'approved' && (data.allocated_budget == null || !data.budget_code)) {
     throw badRequest('Le budget alloué et le code budgétaire sont obligatoires pour la validation finale.', [
       ...(data.allocated_budget == null ? [{ field: 'allocated_budget', message: 'Budget alloué obligatoire.' }] : []),
       ...(!data.budget_code ? [{ field: 'budget_code', message: 'Code budgétaire obligatoire.' }] : []),
@@ -232,27 +314,30 @@ export async function validateEvent(user, event, access, data, ip) {
   }
   const now = nowSql();
   let roomNote = '';
+  const expectedStatus = ['N1', 'N4'].includes(level) ? 'submitted' : level === 'N2' ? 'n1_approved' : 'n2_approved';
+
   await tx(async (conn) => {
     const locked = await one('SELECT status FROM events WHERE id = ? FOR UPDATE', [event.id], conn);
-    const expected = level === 'N2' ? 'submitted' : 'n2_approved';
-    if (locked.status !== expected) throw conflict('Le statut du dossier a changé : rechargez la page.');
+    if (locked.status !== expectedStatus) throw conflict('Le statut du dossier a changé : rechargez la page.');
     await exec(
       `INSERT INTO event_validations (event_id, level, decision, opinion, resources, allocated_budget, budget_code, decided_by, decided_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [event.id, level, data.decision, data.opinion, data.resources, level === 'N3' ? data.allocated_budget : null,
-        level === 'N3' ? data.budget_code : null, user.id, now],
+      [event.id, level, data.decision, data.opinion, data.resources, isFinal ? data.allocated_budget : null,
+        isFinal ? data.budget_code : null, user.id, now],
       conn,
     );
     if (data.decision === 'rejected') {
       await exec(`UPDATE events SET status = 'returned', return_reason = ? WHERE id = ?`, [data.opinion, event.id], conn);
-    } else if (level === 'N2') {
-      await exec(`UPDATE events SET status = 'n2_approved', resources_allocated = ? WHERE id = ?`, [data.resources, event.id], conn);
-    } else {
+    } else if (isFinal) {
       await exec(
         `UPDATE events SET status = 'validated', allocated_budget = ?, budget_code = ?, published_at = ?,
                 resources_allocated = COALESCE(?, resources_allocated) WHERE id = ?`,
         [data.allocated_budget, data.budget_code, now, data.resources, event.id], conn,
       );
+    } else if (['N1', 'N4'].includes(level)) {
+      await exec(`UPDATE events SET status = 'n1_approved', resources_allocated = COALESCE(?, resources_allocated) WHERE id = ?`, [data.resources, event.id], conn);
+    } else {
+      await exec(`UPDATE events SET status = 'n2_approved', resources_allocated = COALESCE(?, resources_allocated) WHERE id = ?`, [data.resources, event.id], conn);
     }
     await audit({
       eventId: event.id, actorId: user.id, action: `event.${level.toLowerCase()}_${data.decision === 'approved' ? 'approved' : 'rejected'}`,
@@ -261,7 +346,7 @@ export async function validateEvent(user, event, access, data, ip) {
     }, conn);
   });
 
-  if (level === 'N3' && data.decision === 'approved' && event.room_code && event.start_date) {
+  if (isFinal && data.decision === 'approved' && event.room_code && event.start_date) {
     const r = await reserve(event.room_code, event.start_date, event.end_date, event.title);
     if (r.ok) {
       await exec('UPDATE events SET room_reservation_ref = ? WHERE id = ?', [r.reference, event.id]);
@@ -273,34 +358,40 @@ export async function validateEvent(user, event, access, data, ip) {
 
   const link = `/app.html#/events/${event.id}`;
   if (data.decision === 'rejected') {
+    const who = ['N1', 'N4'].includes(level) ? 'le département/laboratoire' : level === 'N2' ? 'la faculté' : 'le rectorat';
     await notifyUser(event.organizer_id, `Proposition renvoyée (${level}) — ${event.title}`,
-      `Votre proposition est renvoyée par ${level === 'N2' ? 'la faculté' : 'le rectorat'} avec le motif suivant :\n${data.opinion}\nVous pouvez la corriger et la soumettre à nouveau.`, link);
-  } else if (level === 'N2') {
-    await notifyUser(event.organizer_id, `Avis favorable de la faculté — ${event.title}`, `Avis N2 : ${data.opinion}\nLe dossier est transmis au rectorat (N3).`, link);
-    for (const u of await usersWithRole('N3')) {
-      await notifyUser(u.id, `Validation finale requise — ${event.title}`, 'Une proposition ayant reçu un avis favorable de la faculté attend la validation du budget et le code budgétaire.', link);
+      `Votre proposition est renvoyée par ${who} avec le motif suivant :\n${data.opinion}\nVous pouvez la corriger et la soumettre à nouveau.`, link);
+  } else if (isFinal) {
+    await notifyUser(event.organizer_id, `Événement validé et publié — ${event.title}`,
+      `Validation finale (${level}) obtenue (budget alloué : ${formatMoney(data.allocated_budget)}, code budgétaire : ${data.budget_code}).` +
+      `\nLa page publique est en ligne et l'appel à communications s'ouvrira aux dates prévues.${roomNote}`, link);
+  } else if (['N1', 'N4'].includes(level)) {
+    await notifyUser(event.organizer_id, `Avis favorable (${level}) — ${event.title}`, `Avis ${level} : ${data.opinion}\nLe dossier est transmis à la faculté (N2).`, link);
+    for (const u of await validatorsForLevel('N2', event)) {
+      await notifyUser(u.id, `Avis de la faculté requis — ${event.title}`, `Une proposition validée par ${level} attend votre avis (N2).`, link);
     }
   } else {
-    await notifyUser(event.organizer_id, `Événement validé et publié — ${event.title}`,
-      `Le rectorat a validé l'événement (budget alloué : ${formatMoney(data.allocated_budget)}, code budgétaire : ${data.budget_code}).` +
-      `\nLa page publique est en ligne et l'appel à communications s'ouvrira aux dates prévues.${roomNote}`, link);
+    await notifyUser(event.organizer_id, `Avis favorable de la faculté — ${event.title}`, `Avis N2 : ${data.opinion}\nLe dossier est transmis au rectorat (N3).`, link);
+    for (const u of await validatorsForLevel('N3', event)) {
+      await notifyUser(u.id, `Validation finale requise — ${event.title}`, 'Une proposition ayant reçu un avis favorable de la faculté attend la validation du budget et le code budgétaire.', link);
+    }
   }
   invalidatePublic();
-  return { level, decision: data.decision };
+  return { level, decision: data.decision, final: isFinal };
 }
 
 /** Détail complet pour l'espace privé (filtré selon les droits) */
 export async function eventDetail(event, access, user) {
   const children = await eventChildren(event.id);
-  const [validations, committee, rooms, counts, accommodation] = await Promise.all([
+  const [validations, committee, rooms, counts, accommodation, speakers, warnings] = await Promise.all([
     query(
       `SELECT v.level, v.decision, v.opinion, v.resources, v.allocated_budget, v.budget_code, v.decided_at, u.full_name AS decided_by
          FROM event_validations v JOIN users u ON u.id = v.decided_by WHERE v.event_id = ? ORDER BY v.decided_at`,
       [event.id],
     ),
     query(
-      `SELECT cm.id, cm.role, cm.affiliation, cm.is_external, cm.invited_at, cm.accepted_at, u.full_name, u.email, u.id AS user_id
-         FROM committee_members cm JOIN users u ON u.id = cm.user_id WHERE cm.event_id = ? ORDER BY cm.role, u.full_name`,
+      `SELECT cm.id, cm.committee, cm.role, cm.affiliation, cm.is_external, cm.invited_at, cm.accepted_at, u.full_name, u.email, u.id AS user_id
+         FROM committee_members cm JOIN users u ON u.id = cm.user_id WHERE cm.event_id = ? ORDER BY cm.committee, cm.role, u.full_name`,
       [event.id],
     ),
     event.room_code ? query('SELECT code, name, building, capacity FROM mock_r13_rooms WHERE code = ?', [event.room_code]) : [],
@@ -314,53 +405,69 @@ export async function eventDetail(event, access, user) {
       [event.id, event.id, event.id, event.id, event.id, event.id],
     ),
     accommodationOffers(event.id),
+    query('SELECT * FROM invited_speakers WHERE event_id = ? ORDER BY id', [event.id]),
+    checkEventWarnings(event),
   ]);
   const log = await eventLog(event.id);
   const chronological = [...log].reverse();
-  const canSeeLog = access.manage || ['N2', 'N3'].includes(user.role) || access.chair;
+  const circuit = validationCircuit(event.scope || 'local', event.entity_type);
+  const canSeeLog = access.manage || ['N1', 'N2', 'N3', 'N4'].includes(user.role) || access.chair;
+  let breakdown;
+  try { breakdown = event.budget_breakdown ? JSON.parse(event.budget_breakdown) : []; } catch { breakdown = []; }
+
   return {
-    event: { ...event, organizer_email: access.manage ? event.organizer_email : undefined },
+    event: { ...event, budget_breakdown: breakdown, organizer_email: access.manage ? event.organizer_email : undefined },
     ...children,
     accommodation,
+    speakers,
     room: rooms[0] || null,
     validations,
     committee: committee.map((m) => ({ ...m, email: access.manage || access.chair ? m.email : undefined })),
     counts,
-    timeline: eventTimeline(event, chronological),
+    circuit,
+    warnings,
+    timeline: eventTimeline(event, chronological, circuit),
     w4_timeline: closureTimeline(event, chronological, counts),
     log: canSeeLog ? log.slice(0, 200) : [],
     access,
   };
 }
 
-// ---------------- Page publique (EV-04, EV-06) ----------------
+// ---------------- Page publique (EV-07, PR-04) ----------------
 
 export async function publicEvent(slug) {
   return cached(`public:event:${slug}`, 30000, async () => {
     const ev = await one(
-      `SELECT e.id, e.slug, e.type, e.title, e.title_en, e.description, e.description_en, e.objectives,
-              e.start_date, e.end_date, e.location, e.room_code, e.cfp_open_date, e.cfp_deadline, e.review_deadline,
-              e.submission_format, e.status, e.published_at, e.asjp_doi, e.bib_reference,
+      `SELECT e.id, e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.description, e.description_en, e.objectives,
+              e.start_date, e.end_date, e.location, e.room_code, e.max_capacity, e.cfp_open_date, e.cfp_deadline,
+              e.review_deadline, e.author_reg_deadline, e.submission_format, e.status, e.published_at, e.asjp_doi, e.bib_reference,
               en.name AS entity_name, u.full_name AS organizer_name
          FROM events e JOIN entities en ON en.id = e.entity_id JOIN users u ON u.id = e.organizer_id
         WHERE e.slug = ? AND e.status IN ('validated','closed')`,
       [slug],
     );
     if (!ev) return null;
-    const [themes, fees, committee, sessions, items, room] = await Promise.all([
+    const [themes, fees, committee, sessions, items, speakers, room] = await Promise.all([
       query('SELECT id, title, title_en FROM themes WHERE event_id = ? ORDER BY position, id', [ev.id]),
-      query('SELECT category, amount FROM event_fees WHERE event_id = ?', [ev.id]),
+      query('SELECT category, amount, amount_online FROM event_fees WHERE event_id = ?', [ev.id]),
       query(
-        `SELECT u.full_name, cm.affiliation, cm.role FROM committee_members cm JOIN users u ON u.id = cm.user_id
-          WHERE cm.event_id = ? ORDER BY cm.role = 'chair' DESC, u.full_name`, [ev.id],
+        `SELECT u.full_name, cm.affiliation, cm.committee, cm.role FROM committee_members cm JOIN users u ON u.id = cm.user_id
+          WHERE cm.event_id = ? ORDER BY cm.committee, cm.role = 'chair' DESC, u.full_name`, [ev.id],
       ),
-      query('SELECT id, title, day, start_time, end_time, room, chair_name FROM program_sessions WHERE event_id = ? ORDER BY day, start_time', [ev.id]),
+      query('SELECT id, title, session_type, day, start_time, end_time, room, visio_url, chair_name FROM program_sessions WHERE event_id = ? ORDER BY day, start_time', [ev.id]),
       query(
-        `SELECT pi.session_id, pi.presenter_name, pi.start_time, pi.end_time, s.title, s.number
-           FROM program_items pi JOIN submissions s ON s.id = pi.submission_id
+        `SELECT pi.session_id, pi.submission_id, pi.speaker_id, pi.presenter_name, pi.delivery_mode, pi.start_time, pi.end_time,
+                s.title AS sub_title, s.number AS sub_number, s.status AS sub_status, s.accepted_format,
+                sp.talk_title AS speaker_title, sp.affiliation AS speaker_affiliation
+           FROM program_items pi
            JOIN program_sessions ps ON ps.id = pi.session_id
-          WHERE ps.event_id = ? AND s.status = 'accepted' ORDER BY pi.start_time`, [ev.id],
+           LEFT JOIN submissions s ON s.id = pi.submission_id
+           LEFT JOIN invited_speakers sp ON sp.id = pi.speaker_id
+          WHERE ps.event_id = ?
+            AND ((pi.submission_id IS NOT NULL AND s.status = 'accepted') OR pi.speaker_id IS NOT NULL)
+          ORDER BY pi.start_time`, [ev.id],
       ),
+      query('SELECT id, full_name, affiliation, talk_title, delivery_mode FROM invited_speakers WHERE event_id = ? ORDER BY id', [ev.id]),
       ev.room_code ? one('SELECT name, building, capacity FROM mock_r13_rooms WHERE code = ?', [ev.room_code]) : null,
     ]);
     const { id, ...pub } = ev;
@@ -372,12 +479,20 @@ export async function publicEvent(slug) {
       themes: themes.map(({ title, title_en, id: themeId }) => ({ id: themeId, title, title_en })),
       fees,
       committee,
+      speakers,
       program: sessions.map((s) => ({
-        title: s.title, day: s.day, start_time: s.start_time.slice(0, 5), end_time: s.end_time.slice(0, 5),
-        room: s.room, chair_name: s.chair_name,
+        title: s.title, session_type: s.session_type, day: s.day,
+        start_time: s.start_time.slice(0, 5), end_time: s.end_time.slice(0, 5),
+        room: s.room, visio_url: s.visio_url, chair_name: s.chair_name,
         items: items.filter((i) => i.session_id === s.id).map((i) => ({
-          title: i.title, number: i.number, presenter_name: i.presenter_name,
-          start_time: i.start_time.slice(0, 5), end_time: i.end_time.slice(0, 5),
+          title: i.speaker_id ? i.speaker_title : i.sub_title,
+          number: i.speaker_id ? 'INVITÉ' : i.sub_number,
+          presenter_name: i.presenter_name,
+          delivery_mode: i.delivery_mode,
+          accepted_format: i.accepted_format,
+          is_speaker: !!i.speaker_id,
+          start_time: i.start_time.slice(0, 5),
+          end_time: i.end_time.slice(0, 5),
         })),
       })),
     };
@@ -386,8 +501,8 @@ export async function publicEvent(slug) {
 
 export async function publicEventList() {
   return cached('public:list', 30000, () => query(
-    `SELECT e.slug, e.type, e.title, e.title_en, e.start_date, e.end_date, e.location, e.cfp_open_date, e.cfp_deadline,
-            e.status, en.name AS entity_name
+    `SELECT e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.start_date, e.end_date, e.location,
+            e.cfp_open_date, e.cfp_deadline, e.status, en.name AS entity_name, en.faculty_id
        FROM events e JOIN entities en ON en.id = e.entity_id
       WHERE e.status IN ('validated','closed')
       ORDER BY e.status = 'closed', e.start_date`,
@@ -402,41 +517,94 @@ export function cfpState(ev) {
   return 'open';
 }
 
-/** EV-06 — Programme construit à partir des communications acceptées */
+function normKey(s) {
+  return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function overlaps(aStart, aEnd, bStart, bEnd) {
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/** PR-01 / RG-04 / PR-04 — Programme avec contrôle des conflits de salle et de présentateur */
 export async function saveProgram(event, sessions, user, ip) {
-  const accepted = await query(`SELECT id FROM submissions WHERE event_id = ? AND status = 'accepted'`, [event.id]);
-  const acceptedIds = new Set(accepted.map((a) => a.id));
-  const seen = new Set();
-  for (const s of sessions) {
+  const accepted = await query(`SELECT id, submitter_id FROM submissions WHERE event_id = ? AND status = 'accepted'`, [event.id]);
+  const acceptedMap = new Map(accepted.map((a) => [a.id, a]));
+  const speakers = await query('SELECT id FROM invited_speakers WHERE event_id = ?', [event.id]);
+  const speakerIds = new Set(speakers.map((s) => s.id));
+  const seenSubs = new Set();
+
+  for (let i = 0; i < sessions.length; i++) {
+    const s = sessions[i];
     if (s.end_time <= s.start_time) throw badRequest(`Session « ${s.title} » : l'heure de fin doit suivre l'heure de début.`);
     if (event.start_date && (s.day < event.start_date || s.day > event.end_date)) {
       throw badRequest(`Session « ${s.title} » : le jour doit être compris dans les dates de l'événement.`);
     }
+    if (['hybrid', 'online'].includes(event.format) && !s.visio_url) {
+      throw badRequest(`Session « ${s.title} » : un lien de visioconférence est requis pour un événement ${event.format === 'hybrid' ? 'hybride' : 'en ligne'} (RG-16).`);
+    }
+    for (let j = i + 1; j < sessions.length; j++) {
+      const other = sessions[j];
+      if (s.day === other.day && normKey(s.room) && normKey(s.room) === normKey(other.room) && overlaps(s.start_time, s.end_time, other.start_time, other.end_time)) {
+        throw conflict(`Conflit de salle (RG-04 / PR-01) : « ${s.room} » est déjà occupée le ${s.day} entre ${other.start_time} et ${other.end_time}.`);
+      }
+    }
     for (const it of s.items) {
-      if (!acceptedIds.has(it.submission_id)) throw badRequest('Seules les communications acceptées peuvent figurer au programme.');
-      if (seen.has(it.submission_id)) throw badRequest('Une communication ne peut figurer qu’une fois au programme.');
-      seen.add(it.submission_id);
+      if (it.submission_id) {
+        if (!acceptedMap.has(it.submission_id)) throw badRequest('Seules les communications acceptées peuvent figurer au programme.');
+        if (seenSubs.has(it.submission_id)) throw badRequest('Une communication ne peut figurer qu’une fois au programme.');
+        seenSubs.add(it.submission_id);
+      } else if (it.speaker_id) {
+        if (!speakerIds.has(it.speaker_id)) throw badRequest('Conférencier invité inconnu pour cet événement.');
+      }
       if (it.start_time < s.start_time || it.end_time > s.end_time || it.end_time <= it.start_time) {
         throw badRequest(`Horaires incohérents dans la session « ${s.title} ».`);
       }
     }
   }
+
+  // PR-01 : un auteur/présentateur ne présente pas dans deux sessions/interventions simultanées
+  const allItems = [];
+  for (const s of sessions) {
+    for (const it of s.items) allItems.push({ day: s.day, presenter: normKey(it.presenter_name), rawName: it.presenter_name, start: it.start_time, end: it.end_time });
+  }
+  for (let i = 0; i < allItems.length; i++) {
+    for (let j = i + 1; j < allItems.length; j++) {
+      const a = allItems[i];
+      const b = allItems[j];
+      if (a.day === b.day && a.presenter && a.presenter === b.presenter && overlaps(a.start, a.end, b.start, b.end)) {
+        throw conflict(`Conflit de présentateur (PR-01) : ${a.rawName} ne peut pas intervenir simultanément le ${a.day}.`);
+      }
+    }
+  }
+
   await tx(async (conn) => {
     await exec('DELETE FROM program_sessions WHERE event_id = ?', [event.id], conn);
     for (const s of sessions) {
       const r = await exec(
-        'INSERT INTO program_sessions (event_id, title, day, start_time, end_time, room, chair_name) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [event.id, s.title, s.day, s.start_time, s.end_time, s.room, s.chair_name], conn,
+        'INSERT INTO program_sessions (event_id, title, session_type, day, start_time, end_time, room, visio_url, chair_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [event.id, s.title, s.session_type || 'oral', s.day, s.start_time, s.end_time, s.room, s.visio_url, s.chair_name], conn,
       );
       for (const it of s.items) {
         await exec(
-          'INSERT INTO program_items (session_id, submission_id, presenter_name, start_time, end_time) VALUES (?, ?, ?, ?, ?)',
-          [r.insertId, it.submission_id, it.presenter_name, it.start_time, it.end_time], conn,
+          'INSERT INTO program_items (session_id, submission_id, speaker_id, presenter_name, delivery_mode, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [r.insertId, it.submission_id || null, it.speaker_id || null, it.presenter_name, it.delivery_mode || 'presential', it.start_time, it.end_time], conn,
         );
       }
     }
     await audit({ eventId: event.id, actorId: user.id, action: 'event.program_updated', targetType: 'event', targetId: event.id, details: { sessions: sessions.length }, ip }, conn);
   });
+
+  // PR-04 : notifier les auteurs des communications programmées
+  const notifiedUsers = new Set();
+  for (const subId of seenSubs) {
+    const uid = acceptedMap.get(subId)?.submitter_id;
+    if (uid && !notifiedUsers.has(uid)) {
+      notifiedUsers.add(uid);
+      await notifyUser(uid, `Programme mis à jour — ${event.title}`,
+        `Le programme de « ${event.title} » a été publié ou mis à jour. Consultez votre créneau sur la page publique.`,
+        `/e/${encodeURIComponent(event.slug)}`);
+    }
+  }
   invalidatePublic();
   return { sessions: sessions.length };
 }
@@ -447,24 +615,28 @@ export async function programForEditor(eventId) {
     `SELECT pi.* FROM program_items pi JOIN program_sessions ps ON ps.id = pi.session_id WHERE ps.event_id = ? ORDER BY pi.start_time`, [eventId],
   );
   const accepted = await query(
-    `SELECT s.id, s.number, s.title,
+    `SELECT s.id, s.number, s.title, s.accepted_format,
             (SELECT full_name FROM submission_authors sa WHERE sa.submission_id = s.id ORDER BY sa.is_corresponding DESC, sa.position LIMIT 1) AS first_author
        FROM submissions s WHERE s.event_id = ? AND s.status = 'accepted' ORDER BY s.number`, [eventId],
   );
+  const speakers = await query('SELECT id, full_name, affiliation, talk_title, delivery_mode FROM invited_speakers WHERE event_id = ? ORDER BY id', [eventId]);
   return {
     sessions: sessions.map((s) => ({
-      title: s.title, day: s.day, start_time: s.start_time.slice(0, 5), end_time: s.end_time.slice(0, 5),
-      room: s.room, chair_name: s.chair_name,
+      title: s.title, session_type: s.session_type, day: s.day,
+      start_time: s.start_time.slice(0, 5), end_time: s.end_time.slice(0, 5),
+      room: s.room, visio_url: s.visio_url, chair_name: s.chair_name,
       items: items.filter((i) => i.session_id === s.id).map((i) => ({
-        submission_id: i.submission_id, presenter_name: i.presenter_name,
+        submission_id: i.submission_id, speaker_id: i.speaker_id, presenter_name: i.presenter_name,
+        delivery_mode: i.delivery_mode,
         start_time: i.start_time.slice(0, 5), end_time: i.end_time.slice(0, 5),
       })),
     })),
     accepted,
+    speakers,
   };
 }
 
-/** Statistiques (IN-06, PO-04) */
+/** Statistiques (IN-06, PO-04, TB-01) */
 export async function eventStats(eventId) {
   const byCategory = await query(
     `SELECT category, COUNT(*) AS total, SUM(status = 'paid') AS paid, SUM(present = 1) AS present,
@@ -473,7 +645,7 @@ export async function eventStats(eventId) {
   );
   const subs = await one(
     `SELECT COUNT(*) AS total, SUM(status = 'accepted') AS accepted, SUM(status = 'rejected') AS rejected,
-            SUM(status IN ('minor_revision','revised')) AS minor
+            SUM(status IN ('minor_revision','revised')) AS minor, SUM(status = 'withdrawn') AS withdrawn
        FROM submissions WHERE event_id = ?`, [eventId],
   );
   const rev = await one(
@@ -488,6 +660,9 @@ export async function eventStats(eventId) {
   const acc = await one(
     `SELECT COUNT(*) AS n FROM accommodation_bookings b JOIN accommodation_offers o ON o.id = b.offer_id WHERE o.event_id = ?`, [eventId],
   );
+  const speakerCosts = await one(
+    `SELECT COALESCE(SUM(travel_cost + accommodation_cost), 0) AS total FROM invited_speakers WHERE event_id = ?`, [eventId],
+  );
   const num = (v) => Number(v || 0);
   const registered = byCategory.reduce((a, c) => a + num(c.total), 0);
   const present = byCategory.reduce((a, c) => a + num(c.present), 0);
@@ -499,7 +674,9 @@ export async function eventStats(eventId) {
     byCategory: byCategory.map((c) => ({ category: c.category, total: num(c.total), paid: num(c.paid), present: num(c.present) })),
     revenue: byCategory.reduce((a, c) => a + num(c.amount), 0),
     revenueByCategory: byCategory.map((c) => ({ category: c.category, amount: num(c.amount) })),
-    submissions: num(subs.total), accepted: num(subs.accepted), rejected: num(subs.rejected), minorRevision: num(subs.minor),
+    speakerCosts: num(speakerCosts.total),
+    submissions: num(subs.total), accepted: num(subs.accepted), rejected: num(subs.rejected),
+    minorRevision: num(subs.minor), withdrawn: num(subs.withdrawn),
     acceptanceRate: decided ? Math.round((num(subs.accepted) / decided) * 1000) / 10 : 0,
     reviews: num(rev.n), avgScore: rev.avg_score == null ? null : Number(rev.avg_score),
     byTheme: byTheme.map((t) => ({ title: t.title, total: num(t.total), accepted: num(t.accepted) })),
@@ -507,3 +684,68 @@ export async function eventStats(eventId) {
   };
 }
 
+/** M7 (TB-02 & TB-03) — Tableaux de bord consolidés Faculté (N2) et Rectorat (N3) */
+export async function consolidatedDashboard(user) {
+  if (!['N2', 'N3'].includes(user.role)) throw forbidden('Réservé aux comptes Faculté (N2) et Rectorat (N3).');
+
+  let facultyFilterId = null;
+  if (user.role === 'N2') {
+    const ent = user.entity_id ? await one('SELECT id, type, faculty_id FROM entities WHERE id = ?', [user.entity_id]) : null;
+    facultyFilterId = ent ? (ent.type === 'faculty' ? ent.id : ent.faculty_id) : 0;
+  }
+
+  const events = await query(
+    `SELECT e.id, e.title, e.type, e.scope, e.status, e.start_date, e.estimated_budget, e.allocated_budget,
+            en.id AS entity_id, en.name AS entity_name, en.type AS entity_type, en.faculty_id,
+            (SELECT COUNT(*) FROM submissions s WHERE s.event_id = e.id) AS submissions,
+            (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id) AS registrations,
+            (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.status = 'paid') AS paid,
+            (SELECT COALESCE(SUM(CASE WHEN r.status = 'paid' THEN r.amount ELSE 0 END), 0) FROM registrations r WHERE r.event_id = e.id) AS revenue
+       FROM events e
+       JOIN entities en ON en.id = e.entity_id
+      WHERE e.status <> 'draft'
+        AND (? IS NULL OR en.faculty_id = ?)
+      ORDER BY e.start_date DESC`,
+    [facultyFilterId, facultyFilterId],
+  );
+
+  const byStatus = {};
+  for (const ev of events) byStatus[ev.status] = (byStatus[ev.status] || 0) + 1;
+
+  const totals = events.reduce((acc, e) => ({
+    events: acc.events + 1,
+    submissions: acc.submissions + Number(e.submissions || 0),
+    registrations: acc.registrations + Number(e.registrations || 0),
+    paid: acc.paid + Number(e.paid || 0),
+    estimated_budget: acc.estimated_budget + Number(e.estimated_budget || 0),
+    allocated_budget: acc.allocated_budget + Number(e.allocated_budget || 0),
+    revenue: acc.revenue + Number(e.revenue || 0),
+  }), { events: 0, submissions: 0, registrations: 0, paid: 0, estimated_budget: 0, allocated_budget: 0, revenue: 0 });
+
+  if (user.role === 'N2') {
+    const byEntity = {};
+    for (const e of events) {
+      byEntity[e.entity_id] ??= { name: e.entity_name, type: e.entity_type, events: 0, participants: 0, allocated_budget: 0 };
+      byEntity[e.entity_id].events++;
+      byEntity[e.entity_id].participants += Number(e.registrations || 0);
+      byEntity[e.entity_id].allocated_budget += Number(e.allocated_budget || 0);
+    }
+    return { level: 'N2', totals, byStatus, breakdown: Object.values(byEntity), events };
+  }
+
+  const faculties = await query(`SELECT id, name FROM entities WHERE type = 'faculty' ORDER BY name`);
+  const byFaculty = faculties.map((f) => {
+    const list = events.filter((e) => e.faculty_id === f.id);
+    return {
+      id: f.id,
+      name: f.name,
+      events: list.length,
+      nat_int: list.filter((e) => ['national', 'international'].includes(e.scope)).length,
+      validated: list.filter((e) => ['validated', 'closed'].includes(e.status)).length,
+      participants: list.reduce((a, e) => a + Number(e.registrations || 0), 0),
+      allocated_budget: list.reduce((a, e) => a + Number(e.allocated_budget || 0), 0),
+      revenue: list.reduce((a, e) => a + Number(e.revenue || 0), 0),
+    };
+  });
+  return { level: 'N3', totals, byStatus, faculties: byFaculty, events };
+}

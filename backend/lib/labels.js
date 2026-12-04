@@ -1,15 +1,28 @@
 export const EVENT_TYPE_LABELS = {
-  conf_nat: 'Conférence nationale',
   conf_int: 'Conférence internationale',
+  conf_nat: 'Conférence nationale',
+  colloque_int: 'Colloque international',
+  colloque_nat: 'Colloque national',
+  ecole_thematique: "École thématique ou école d'été",
   journee_etude: "Journée d'étude",
-  workshop: 'Workshop',
   seminaire: 'Séminaire',
+  workshop: 'Workshop ou atelier',
+  journee_doctorale: 'Journée doctorale',
+  table_ronde: 'Table ronde ou conférence-débat',
+};
+
+export const FORMAT_LABELS = {
+  presential: 'Présentiel',
+  hybrid: 'Hybride',
+  online: 'En ligne',
 };
 
 export const CATEGORY_LABELS = {
   presenter: 'Présentateur',
   listener: 'Auditeur',
   student: 'Étudiant',
+  speaker: 'Conférencier invité',
+  volunteer: 'Bénévole',
 };
 
 export const DECISION_LABELS = {
@@ -18,10 +31,28 @@ export const DECISION_LABELS = {
   minor_revision: 'Révision mineure',
 };
 
+export const COMMITTEE_ROLE_LABELS = {
+  chair: 'Président du comité scientifique',
+  reviewer: 'Évaluateur',
+  org_chair: "Président du comité d'organisation",
+  treasurer: 'Trésorier',
+  logistics: 'Logistique & accueil',
+  communication: 'Communication',
+  volunteer: 'Bénévole (A1)',
+};
+
 export const DOC_LABELS = {
   receipt: 'Reçu de paiement',
   badge: 'Badge nominatif',
   attestation: 'Attestation de participation',
+  comm_attestation: 'Attestation de communication',
+  reviewer_attestation: "Attestation d'évaluateur",
+  org_attestation: "Attestation de membre du comité d'organisation",
+  volunteer_attestation: 'Attestation de bénévolat',
+  program_pdf: 'Programme officiel',
+  abstracts_book: 'Livre des résumés',
+  participants_list: 'Liste des participants',
+  attendance_sheet: "Feuille d'émargement",
   proceedings: "Livre d'actes",
   review_report: "Rapport d'évaluation anonymisé",
   final_report: 'Rapport final',

@@ -33,6 +33,9 @@ export const GET = route(async (request, ctx) => {
     ...r,
     email: full ? r.email : undefined,
     phone: full ? r.phone : undefined,
+    amount: showPayments ? r.amount : undefined,
+    paid_at: showPayments ? r.paid_at : undefined,
+    accommodation_cost: showPayments ? r.accommodation_cost : undefined,
     transaction_ref: showPayments ? r.transaction_ref : undefined,
   }));
   if (request.nextUrl.searchParams.get('format') === 'csv') {
@@ -49,5 +52,10 @@ export const GET = route(async (request, ctx) => {
       },
     });
   }
-  return json({ registrations: list, stats: await eventStats(event.id), full_access: full });
+  const stats = await eventStats(event.id);
+  if (!showPayments) {
+    delete stats.revenue;
+    delete stats.revenueByCategory;
+  }
+  return json({ registrations: list, stats, full_access: full, show_payments: showPayments });
 });

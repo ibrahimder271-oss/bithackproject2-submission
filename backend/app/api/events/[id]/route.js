@@ -11,11 +11,11 @@ export const GET = route(async (request, ctx) => {
   return json(await eventDetail(event, access, user));
 });
 
-/** Sauvegarde (brouillon / auto-save) : gestionnaire de l'événement uniquement */
+/** Sauvegarde (brouillon / auto-save) : gestionnaire ou membre communication (page publique) */
 export const PUT = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
-  const { access } = await requireEventAccess(user, intParam(id), 'manage');
+  const { access } = await requireEventAccess(user, intParam(id), ['manage', 'editPublic']);
   const data = eventDraftSchema.parse(await readJson(request));
   return json(await saveEvent(user, intParam(id), data, access, clientIp(request)));
 });

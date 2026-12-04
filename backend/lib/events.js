@@ -1,6 +1,6 @@
 import { exec, nowSql, one, placeholders, query, tx } from './db.js';
 import { audit, eventLog } from './audit.js';
-import { notifyUser } from './notify.js';
+import { notify, notifyUser } from './notify.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { checkEventComplete } from './validation.js';
 import { canCreateEvent, loadEvent, validationCircuit } from './rbac.js';
@@ -70,15 +70,16 @@ export async function saveEvent(user, eventId, data, access, ip) {
   if (eventId) {
     event = await loadEvent(eventId);
     if (!event) throw notFound('Événement introuvable.');
-    if (!access?.manage) throw forbidden();
+    if (!access?.manage && !access?.editPublic) throw forbidden();
   } else if (!canCreateEvent(user)) {
     throw forbidden("Seuls les enseignants (A2), chefs de département (N1) et directeurs de laboratoire (N4) peuvent proposer un événement.");
   }
 
-  const lockedStatus = event && ['submitted', 'n1_approved', 'n2_approved'].includes(event.status);
+  const publicEditorOnly = Boolean(event && !access?.manage && access?.editPublic);
+  const lockedStatus = event && !publicEditorOnly && ['submitted', 'n1_approved', 'n2_approved'].includes(event.status);
   if (lockedStatus) throw conflict('Le dossier est en cours de validation : modification impossible.');
   if (event?.status === 'closed') throw conflict('Événement clôturé.');
-  const postValidation = event?.status === 'validated';
+  const postValidation = publicEditorOnly || event?.status === 'validated';
 
   const typeRow = await one('SELECT code, scope, min_lead_days, is_active FROM event_types WHERE code = ?', [data.type]);
   if (!typeRow || !typeRow.is_active) throw badRequest("Type d'événement inconnu ou désactivé par le rectorat (RG-02).");
@@ -115,7 +116,7 @@ export async function saveEvent(user, eventId, data, access, ip) {
     submission_format: data.submission_format,
     reviewers_per_submission: data.reviewers_per_submission,
   };
-  const allowed = postValidation ? [...EDITABLE_ALWAYS, 'room_code', 'max_capacity'] : Object.keys(fields);
+  const allowed = publicEditorOnly ? EDITABLE_ALWAYS : postValidation ? [...EDITABLE_ALWAYS, 'room_code', 'max_capacity'] : Object.keys(fields);
   const entries = Object.entries(fields).filter(([k, v]) => allowed.includes(k) && v !== undefined);
   if (!event && !fields.entity_id) throw badRequest("L'entité organisatrice est obligatoire.");
 
@@ -595,7 +596,7 @@ export async function saveProgram(event, sessions, user, ip) {
     await audit({ eventId: event.id, actorId: user.id, action: 'event.program_updated', targetType: 'event', targetId: event.id, details: { sessions: sessions.length }, ip }, conn);
   });
 
-  // PR-04 : notifier les auteurs des communications programmées
+  // PR-04 / M5 : notifier les auteurs des communications programmées et les participants inscrits
   const notifiedUsers = new Set();
   for (const subId of seenSubs) {
     const uid = acceptedMap.get(subId)?.submitter_id;
@@ -605,6 +606,16 @@ export async function saveProgram(event, sessions, user, ip) {
         `Le programme de « ${event.title} » a été publié ou mis à jour. Consultez votre créneau sur la page publique.`,
         `/e/${encodeURIComponent(event.slug)}`);
     }
+  }
+  const regs = await query(`SELECT DISTINCT user_id, email FROM registrations WHERE event_id = ? AND status <> 'cancelled'`, [event.id]);
+  for (const r of regs) {
+    if (r.user_id && notifiedUsers.has(r.user_id)) continue;
+    if (r.user_id) notifiedUsers.add(r.user_id);
+    await notify({
+      userId: r.user_id, email: r.email,
+      subject: `Programme mis à jour — ${event.title}`,
+      body: `Le programme de « ${event.title} » a été publié ou mis à jour : /e/${encodeURIComponent(event.slug)}`,
+    });
   }
   invalidatePublic();
   return { sessions: sessions.length };

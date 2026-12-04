@@ -101,12 +101,12 @@ async function seedEventTypesAndCalendar() {
     ['conf_nat', 'Conférence nationale', 'National Conference', 'مؤتمر وطني', 'national', 60, 2],
     ['colloque_int', 'Colloque international', 'International Colloquium', 'ملتقى دولي', 'international', 90, 3],
     ['colloque_nat', 'Colloque national', 'National Colloquium', 'ملتقى وطني', 'national', 60, 4],
-    ['ecole_thematique', 'École thématique', 'Thematic School', 'مدرسة موضوعاتية', 'national', 45, 5],
+    ['ecole_thematique', 'École thématique', 'Thematic School', 'مدرسة موضوعاتية', 'national', 60, 5],
     ['journee_etude', "Journée d'étude", 'Study Day', 'يوم دراسي', 'local', 30, 6],
-    ['seminaire', 'Séminaire', 'Seminar', 'ندوة', 'local', 15, 7],
-    ['workshop', 'Workshop', 'Workshop', 'ورشة عمل', 'local', 15, 8],
-    ['journee_doctorale', 'Journée doctorale', 'Doctoral Day', 'يوم دكتوراه', 'local', 21, 9],
-    ['table_ronde', 'Table ronde', 'Round Table', 'مائدة مستديرة', 'local', 15, 10],
+    ['seminaire', 'Séminaire', 'Seminar', 'ندوة', 'local', 30, 7],
+    ['workshop', 'Workshop', 'Workshop', 'ورشة عمل', 'local', 30, 8],
+    ['journee_doctorale', 'Journée doctorale', 'Doctoral Day', 'يوم دكتوراه', 'local', 30, 9],
+    ['table_ronde', 'Table ronde', 'Round Table', 'مائدة مستديرة', 'local', 30, 10],
   ];
   for (const row of types) {
     await exec(
@@ -576,10 +576,10 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
       org: u.dir_lri, ent: e.lab, start: dateIn(105), end: dateIn(107), room: 'AMPHI-A',
       cap: 300, est: 900000, alloc: null, status: 'n2_approved', withSub: false,
     },
-    // 3) Chevauchement dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
+    // 3) Seconde conférence (nationale) dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
     {
-      slug: 'wds-ft-2027', type: 'workshop', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
-      title: 'Workshop Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
+      slug: 'wds-ft-2027', type: 'conf_nat', scope: 'national', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
+      title: 'Conférence Nationale Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
       org: u.brahimi, ent: e.dep_elec, start: dateIn(75), end: dateIn(76), room: 'SALLE-CONF-1',
       cap: 80, est: 60000, alloc: null, status: 'n1_approved', withSub: false,
     },

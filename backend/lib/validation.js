@@ -18,6 +18,11 @@ export function cleanText(value) {
   return String(value).replace(CONTROL_CHARS, '').replace(HTML_TAGS, '').trim();
 }
 
+export function countWords(value) {
+  const s = String(value || '').trim();
+  return s ? s.split(/\s+/).length : 0;
+}
+
 /** Texte nettoyé, longueur bornée */
 export const text = (min, max, label = 'Ce champ') =>
   z.string({ error: `${label} est obligatoire.` })
@@ -59,9 +64,38 @@ export const id = z.coerce.number().int().positive().max(4294967295);
 export const money = z.coerce.number().min(0, 'Le montant doit être positif.').max(1e9, 'Montant trop élevé.')
   .transform((n) => Math.round(n * 100) / 100);
 
-export const EVENT_TYPES = ['conf_nat', 'conf_int', 'journee_etude', 'workshop', 'seminaire'];
+export const EVENT_TYPES = [
+  'conf_int',
+  'conf_nat',
+  'colloque_int',
+  'colloque_nat',
+  'ecole_thematique',
+  'journee_etude',
+  'seminaire',
+  'workshop',
+  'journee_doctorale',
+  'table_ronde',
+];
+export const EVENT_FORMATS = ['presential', 'hybrid', 'online'];
+export const SUB_LANGUAGES = ['fr', 'en', 'ar'];
+export const SUB_FORMATS = ['oral', 'poster'];
 export const CATEGORIES = ['presenter', 'listener', 'student'];
 export const GATEWAYS = ['SATIM', 'CIB', 'DAHABIA'];
+export const SCIENTIFIC_ROLES = ['chair', 'reviewer'];
+export const ORG_ROLES = ['org_chair', 'treasurer', 'logistics', 'communication', 'volunteer'];
+
+export const DEFAULT_MIN_LEAD_DAYS = {
+  conf_int: 90,
+  colloque_int: 90,
+  conf_nat: 60,
+  colloque_nat: 60,
+  ecole_thematique: 60,
+  journee_etude: 30,
+  seminaire: 30,
+  workshop: 30,
+  journee_doctorale: 30,
+  table_ronde: 30,
+};
 
 // ---------------- Authentification ----------------
 export const loginSchema = z.strictObject({
@@ -99,10 +133,15 @@ const accommodationInput = z.strictObject({
   total_places: z.coerce.number().int().min(1).max(5000),
   price_per_night: money,
 });
+const budgetItemInput = z.strictObject({
+  label: text(2, 120, 'Le poste budgétaire'),
+  amount: money,
+});
 
 /** Brouillon : tout est optionnel sauf le type et le titre (sauvegarde automatique) */
 export const eventDraftSchema = z.strictObject({
   type: z.enum(EVENT_TYPES, { error: "Type d'événement invalide." }),
+  format: z.enum(EVENT_FORMATS).optional(),
   title: text(3, 250, 'Le titre'),
   title_en: optText(250),
   description: optText(5000),
@@ -113,20 +152,30 @@ export const eventDraftSchema = z.strictObject({
   end_date: dateOnly.optional().nullable(),
   location: optText(250),
   room_code: optText(30),
+  max_capacity: z.coerce.number().int().min(1).max(50000).optional().nullable(),
   estimated_budget: money.optional().nullable(),
+  budget_breakdown: z.array(budgetItemInput).max(20).optional(),
   cfp_open_date: isoDateTime.optional().nullable(),
   cfp_deadline: isoDateTime.optional().nullable(),
   review_deadline: isoDateTime.optional().nullable(),
+  author_reg_deadline: dateOnly.optional().nullable(),
   submission_format: optText(500),
   reviewers_per_submission: z.coerce.number().int().min(1).max(5).optional(),
   themes: z.array(themeInput).max(20).optional(),
-  fees: z.strictObject({ presenter: money, listener: money, student: money }).optional(),
+  fees: z.strictObject({
+    presenter: money,
+    listener: money,
+    student: money,
+    presenter_online: money.optional().nullable(),
+    listener_online: money.optional().nullable(),
+    student_online: money.optional().nullable(),
+  }).optional(),
   criteria: z.array(criterionInput).max(10).optional(),
   accommodation: z.array(accommodationInput).max(5).optional(),
 });
 
-/** Règles complètes vérifiées à la soumission pour validation (W1 étape 1) */
-export function checkEventComplete(ev, { themes, fees, criteria }) {
+/** Règles complètes vérifiées à la soumission pour validation (W1 étape 1, RG-14) */
+export function checkEventComplete(ev, { themes, fees, criteria }, { minLeadDays = null } = {}) {
   const errors = [];
   const need = (cond, field, message) => { if (!cond) errors.push({ field, message }); };
   need(ev.objectives && ev.objectives.length >= 20, 'objectives', 'Les objectifs (20 caractères min.) sont obligatoires.');
@@ -148,6 +197,16 @@ export function checkEventComplete(ev, { themes, fees, criteria }) {
   if (ev.start_date && ev.start_date < today) {
     errors.push({ field: 'start_date', message: 'La date de début est déjà passée.' });
   }
+  const reqDays = minLeadDays ?? DEFAULT_MIN_LEAD_DAYS[ev.type] ?? 0;
+  if (ev.start_date && ev.start_date >= today && reqDays > 0) {
+    const diffDays = Math.floor((Date.parse(ev.start_date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+    if (diffDays < reqDays) {
+      errors.push({
+        field: 'start_date',
+        message: `Délai minimal de dépôt non respecté (RG-14) : ${reqDays} jours requis avant l'événement (${diffDays} jour(s) restant(s)).`,
+      });
+    }
+  }
   if (ev.cfp_open_date && ev.cfp_deadline && ev.cfp_deadline <= ev.cfp_open_date) {
     errors.push({ field: 'cfp_deadline', message: "La date limite doit suivre l'ouverture de l'appel." });
   }
@@ -160,7 +219,7 @@ export function checkEventComplete(ev, { themes, fees, criteria }) {
   return errors;
 }
 
-// ---------------- Validation N2 / N3 (EV-02) ----------------
+// ---------------- Validation N1/N4, N2, N3 (EV-03) ----------------
 export const validationSchema = z.strictObject({
   decision: z.enum(['approved', 'rejected']),
   opinion: text(10, 3000, "L'avis motivé"),
@@ -173,14 +232,27 @@ export const validationSchema = z.strictObject({
     .optional(),
 });
 
-// ---------------- Comité (EV-03) ----------------
+// ---------------- Référentiel des types & délais (N3) ----------------
+export const eventTypesUpdateSchema = z.strictObject({
+  types: z.array(z.strictObject({
+    code: z.enum(EVENT_TYPES),
+    min_lead_days: z.coerce.number().int().min(0).max(365),
+    is_active: z.boolean(),
+  })).min(1).max(20),
+});
+
+// ---------------- Comités (EV-05, EV-06, RG-17) ----------------
 export const committeeSchema = z.strictObject({
   email,
   full_name: text(3, 150, 'Le nom'),
   affiliation: text(2, 200, "L'affiliation"),
-  role: z.enum(['chair', 'reviewer']),
+  committee: z.enum(['scientific', 'organization']).optional().default('scientific'),
+  role: z.enum([...SCIENTIFIC_ROLES, ...ORG_ROLES]),
   is_external: z.boolean(),
-});
+}).refine(
+  (d) => (d.committee === 'scientific' ? SCIENTIFIC_ROLES.includes(d.role) : ORG_ROLES.includes(d.role)),
+  { message: 'Rôle incompatible avec le comité sélectionné.' },
+);
 
 // ---------------- Soumissions (CO-02) ----------------
 export const authorInput = z.strictObject({
@@ -194,28 +266,37 @@ export const submissionSchema = z.strictObject({
   title: text(5, 300, 'Le titre'),
   abstract: text(100, 5000, 'Le résumé'),
   keywords: text(3, 400, 'Les mots-clés'),
+  language: z.enum(SUB_LANGUAGES).optional().default('fr'),
+  preferred_format: z.enum(SUB_FORMATS).optional().default('oral'),
   theme_id: id,
   authors: z.array(authorInput).min(1, 'Au moins un auteur.').max(15, '15 auteurs maximum.'),
 });
 
-// ---------------- Évaluation (CO-05) ----------------
+// ---------------- Évaluation (CO-04, CO-06, CO-07) ----------------
 export const reviewSchema = z.strictObject({
   scores: z.array(z.strictObject({
     criterion_id: id,
     score: z.coerce.number().min(0, 'Note entre 0 et 10.').max(10, 'Note entre 0 et 10.'),
   })).min(1).max(10),
+  recommendation: z.enum(['accept', 'minor_revision', 'reject']).optional().default('accept'),
   comment_to_authors: text(20, 5000, 'Le commentaire aux auteurs'),
   comment_confidential: optText(5000),
 });
 
+export const coiSchema = z.strictObject({
+  reason: optText(500),
+});
+
 export const decisionSchema = z.strictObject({
   decision: z.enum(['accepted', 'rejected', 'minor_revision']),
+  accepted_format: z.enum(SUB_FORMATS).optional(),
   comment: optText(3000),
 });
 
-// ---------------- Inscriptions (IN-01, IN-02, IN-07) ----------------
+// ---------------- Inscriptions (IN-01, IN-02, IN-06, RG-12) ----------------
 export const registrationSchema = z.strictObject({
   category: z.enum(CATEGORIES, { error: 'Catégorie invalide.' }),
+  attendance_mode: z.enum(['presential', 'online']).optional().default('presential'),
   full_name: text(3, 150, 'Le nom'),
   email,
   phone: z.string().transform((v) => v.replace(/[\s.-]/g, ''))
@@ -224,6 +305,7 @@ export const registrationSchema = z.strictObject({
     .nullable()
     .optional(),
   institution: text(2, 200, "L'établissement"),
+  consent: z.boolean().optional(),
 });
 
 export const payInitSchema = z.strictObject({
@@ -235,23 +317,43 @@ export const accommodationBookingSchema = z.strictObject({
   nights: z.coerce.number().int().min(1).max(14),
 });
 
-// ---------------- Programme (EV-06) ----------------
+// ---------------- Programme & Conférenciers invités (PR-01, PR-02) ----------------
 const timeStr = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure invalide (HH:MM).');
+const visioUrl = z.string().trim().max(500)
+  .refine((v) => !v || /^https?:\/\//i.test(v), 'Lien de visioconférence invalide (http:// ou https://).')
+  .transform((v) => v || null)
+  .nullable()
+  .optional();
+
 export const programSchema = z.strictObject({
   sessions: z.array(z.strictObject({
     title: text(2, 200, 'Le titre de session'),
+    session_type: z.enum(['oral', 'poster', 'keynote']).optional().default('oral'),
     day: dateOnly,
     start_time: timeStr,
     end_time: timeStr,
     room: optText(100),
+    visio_url: visioUrl,
     chair_name: optText(150),
     items: z.array(z.strictObject({
-      submission_id: id,
+      submission_id: id.optional().nullable(),
+      speaker_id: id.optional().nullable(),
       presenter_name: text(3, 150, 'Le présentateur'),
+      delivery_mode: z.enum(['presential', 'remote']).optional().default('presential'),
       start_time: timeStr,
       end_time: timeStr,
-    })).max(20),
+    }).refine((it) => Boolean(it.submission_id || it.speaker_id), { message: 'Communication ou invité requis.' })).max(30),
   })).max(40),
+});
+
+export const speakerSchema = z.strictObject({
+  full_name: text(3, 150, 'Le nom complet'),
+  email: email.optional().nullable(),
+  affiliation: text(2, 200, "L'affiliation"),
+  talk_title: text(3, 300, "Le titre de l'intervention"),
+  delivery_mode: z.enum(['presential', 'remote']).optional().default('presential'),
+  travel_cost: money.optional().default(0),
+  accommodation_cost: money.optional().default(0),
 });
 
 export const checkinSchema = z.strictObject({

@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { exec, nowSql, one, placeholders, query, tx } from './db.js';
 import { audit, auditTrail } from './audit.js';
 import { notifyUser } from './notify.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { readPdfUpload, signedUrl, storeSubmissionPdf } from './storage.js';
-import { submissionSchema, reviewSchema } from './validation.js';
+import { submissionSchema, reviewSchema, countWords } from './validation.js';
 import { weightedScore } from './assignment.js';
 import { cfpState } from './events.js';
 import { eventAccess, loadEvent, canDecide } from './rbac.js';
@@ -19,7 +20,13 @@ function parseAuthors(raw) {
   }
 }
 
-/** CO-01 / CO-02 — Soumission en ligne (refusée hors période d'appel) */
+/** CO-10 (bonus) : taux de similarité simulé déterministe (3.0 % – 19.5 %) */
+function simulatedSimilarity(sha256) {
+  const byteVal = parseInt(String(sha256 || '00').slice(0, 4), 16) || 0;
+  return Math.round((3 + (byteVal % 165) / 10) * 10) / 10;
+}
+
+/** CO-01 / CO-02 — Soumission en ligne (refusée hors période d'appel, max 300 mots, max 3/auteur principal) */
 export async function createSubmission(user, event, form, ip) {
   if (cfpState(event) !== 'open') {
     throw conflict(cfpState(event) === 'upcoming' ? "L'appel à communications n'est pas encore ouvert." : 'La date limite de soumission est dépassée : soumission refusée.');
@@ -28,27 +35,45 @@ export async function createSubmission(user, event, form, ip) {
     title: form.get('title'),
     abstract: form.get('abstract'),
     keywords: form.get('keywords'),
+    language: form.get('language') || 'fr',
+    preferred_format: form.get('preferred_format') || 'oral',
     theme_id: form.get('theme_id'),
     authors: parseAuthors(form.get('authors')),
   });
+  if (countWords(data.abstract) > 300) {
+    throw badRequest('Le résumé ne doit pas dépasser 300 mots (RG-05).');
+  }
   const theme = await one('SELECT id FROM themes WHERE id = ? AND event_id = ?', [data.theme_id, event.id]);
   if (!theme) throw badRequest("Thème inconnu pour cet événement.");
-  const member = await one('SELECT role FROM committee_members WHERE event_id = ? AND user_id = ?', [event.id, user.id]);
+  const member = await one('SELECT role FROM committee_members WHERE event_id = ? AND user_id = ? AND committee = \'scientific\'', [event.id, user.id]);
   if (member) throw forbidden('Un membre du comité scientifique ne peut pas soumettre à cet événement.');
+
+  const principalEmail = String(data.authors[0]?.email || user.email).toLowerCase();
+  const existingCount = await one(
+    `SELECT COUNT(DISTINCT s.id) AS n
+       FROM submissions s
+       LEFT JOIN submission_authors sa ON sa.submission_id = s.id AND sa.position = 1
+      WHERE s.event_id = ? AND (s.submitter_id = ? OR LOWER(sa.email) = ?)`,
+    [event.id, user.id, principalEmail],
+  );
+  if (Number(existingCount.n) >= 3) {
+    throw conflict('Limite atteinte : 3 soumissions maximum par auteur principal pour un même événement (RG-05 / CO-02).');
+  }
+
   if (!data.authors.some((a) => a.is_corresponding)) data.authors[0].is_corresponding = true;
   const file = await readPdfUpload(form.get('file'));
   const stored = await storeSubmissionPdf(file.buf);
+  const similarity = simulatedSimilarity(file.sha256 || createHash('sha256').update(file.buf).digest('hex'));
 
   const now = nowSql();
   const result = await tx(async (conn) => {
-    // Numéro séquentiel par événement, sous verrou (pas de doublon en concurrence)
     await one('SELECT id FROM events WHERE id = ? FOR UPDATE', [event.id], conn);
     const { n } = await one('SELECT COUNT(*) AS n FROM submissions WHERE event_id = ?', [event.id], conn);
     const number = `R6-${event.id}-${String(event.start_date || now).slice(0, 4)}-${String(Number(n) + 1).padStart(3, '0')}`;
     const res = await exec(
-      `INSERT INTO submissions (event_id, number, submitter_id, theme_id, title, abstract, keywords, status, current_version, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', 1, ?)`,
-      [event.id, number, user.id, data.theme_id, data.title, data.abstract, data.keywords, now], conn,
+      `INSERT INTO submissions (event_id, number, submitter_id, theme_id, title, abstract, keywords, language, preferred_format, similarity_score, status, current_version, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', 1, ?)`,
+      [event.id, number, user.id, data.theme_id, data.title, data.abstract, data.keywords, data.language, data.preferred_format, similarity, now], conn,
     );
     const subId = res.insertId;
     for (const [i, a] of data.authors.entries()) {
@@ -62,16 +87,19 @@ export async function createSubmission(user, event, form, ip) {
        VALUES (?, 1, 'initial', ?, ?, ?, ?, ?, ?, ?)`,
       [subId, stored.storedName, stored.anonName, file.originalName, file.size, file.sha256, file.pageCount, now], conn,
     );
-    await audit({ eventId: event.id, actorId: user.id, action: 'submission.created', targetType: 'submission', targetId: subId, details: { number }, ip }, conn);
-    return { id: subId, number };
+    await audit({ eventId: event.id, actorId: user.id, action: 'submission.created', targetType: 'submission', targetId: subId, details: { number, similarity }, ip }, conn);
+    return { id: subId, number, similarity_score: similarity };
   });
   await notifyUser(user.id, `Accusé de réception — soumission ${result.number}`,
     `Votre soumission « ${data.title} » a bien été reçue le ${now} (UTC) pour « ${event.title} ».\nNuméro de soumission : ${result.number}.`,
     `/app.html#/submissions/${result.id}`);
+  await notifyUser(event.organizer_id, `Soumission reçue — ${result.number}`,
+    `Une nouvelle communication (${result.number}) a été déposée pour « ${event.title} ».`,
+    `/app.html#/events/${event.id}/submissions`);
   return { ...result, received_at: now };
 }
 
-/** CO-08 / PO-01 — Dépôt d'une version révisée (révision mineure) ou finale (acceptée) */
+/** CO-09 / PO-01 — Dépôt d'une version révisée (révision mineure) ou finale (acceptée) */
 export async function addVersion(user, submissionId, form, ip) {
   const sub = await one('SELECT * FROM submissions WHERE id = ?', [submissionId]);
   if (!sub || sub.submitter_id !== user.id) throw notFound('Soumission introuvable.');
@@ -90,7 +118,6 @@ export async function addVersion(user, submissionId, form, ip) {
       [sub.id, version, kind, stored.storedName, stored.anonName, file.originalName, file.size, file.sha256, file.pageCount, now], conn,
     );
     if (kind === 'revised') {
-      // Nouvelle version liée à la soumission d'origine ; elle repart pour décision du président
       await exec(`UPDATE submissions SET current_version = ?, status = 'revised' WHERE id = ?`, [version, sub.id], conn);
     } else {
       await exec('UPDATE submissions SET current_version = ?, has_final = 1 WHERE id = ?', [version, sub.id], conn);
@@ -117,8 +144,8 @@ async function filesOf(submissionId) {
 
 export async function mySubmissions(user) {
   return query(
-    `SELECT s.id, s.number, s.title, s.status, s.decision, s.created_at, s.current_version, s.has_final,
-            e.title AS event_title, e.id AS event_id, t.title AS theme
+    `SELECT s.id, s.number, s.title, s.language, s.preferred_format, s.accepted_format, s.status, s.decision,
+            s.created_at, s.current_version, s.has_final, e.title AS event_title, e.id AS event_id, t.title AS theme
        FROM submissions s JOIN events e ON e.id = s.event_id JOIN themes t ON t.id = s.theme_id
       WHERE s.submitter_id = ? ORDER BY s.created_at DESC`,
     [user.id],
@@ -128,7 +155,7 @@ export async function mySubmissions(user) {
 /**
  * Détail d'une soumission selon le point de vue :
  *  - auteur : tout sauf l'identité des évaluateurs et les commentaires confidentiels ;
- *  - président / organisateur : tout (auteurs ET évaluateurs) ;
+ *  - président / organisateur : tout (auteurs ET évaluateurs + taux similarité) ;
  *  - évaluateur : refusé ici → il passe par /api/reviews (vue anonymisée).
  */
 export async function submissionDetail(user, submissionId) {
@@ -160,16 +187,19 @@ export async function submissionDetail(user, submissionId) {
   const scores = assignments.length
     ? await query(`SELECT * FROM review_scores WHERE assignment_id IN (${placeholders(assignments.map((a) => a.id))})`, assignments.map((a) => a.id))
     : [];
-  const completed = assignments.filter((a) => a.status === 'completed').length;
-  const timeline = submissionTimeline(sub, log, { assignedCount: assignments.length, completedCount: completed });
+  const activeAssigns = assignments.filter((a) => a.status !== 'coi_declined');
+  const completed = activeAssigns.filter((a) => a.status === 'completed').length;
+  const timeline = submissionTimeline(sub, log, { assignedCount: activeAssigns.length, completedCount: completed });
   const report = sub.decision
     ? await one(`SELECT id FROM generated_documents WHERE type = 'review_report' AND target_type = 'submission' AND target_id = ?`, [sub.id])
     : null;
 
   const base = {
     id: sub.id, number: sub.number, event_id: sub.event_id, event_title: sub.event_title, theme: sub.theme_title,
-    title: sub.title, abstract: sub.abstract, keywords: sub.keywords, status: sub.status, decision: sub.decision,
-    decision_comment: sub.decision_comment, decided_at: sub.decided_at, created_at: sub.created_at,
+    title: sub.title, abstract: sub.abstract, keywords: sub.keywords, language: sub.language,
+    preferred_format: sub.preferred_format, accepted_format: sub.accepted_format,
+    status: sub.status, decision: sub.decision, decision_comment: sub.decision_comment,
+    withdrawn_reason: sub.withdrawn_reason, decided_at: sub.decided_at, created_at: sub.created_at,
     current_version: sub.current_version, has_final: !!sub.has_final, asjp_doi: sub.asjp_doi,
     authors, files, timeline,
     report_document_id: report?.id ?? null,
@@ -179,17 +209,18 @@ export async function submissionDetail(user, submissionId) {
   if (isManager) {
     return {
       ...base,
+      similarity_score: sub.similarity_score,
       view: 'manager',
       reviews: assignments.map((a) => ({
         assignment_id: a.id, reviewer_name: a.reviewer_name, reviewer_affiliation: a.reviewer_affiliation,
-        status: a.status, due_at: a.due_at, reminder_count: a.reminder_count, overall_score: a.overall_score,
+        status: a.status, coi_reason: a.coi_reason, due_at: a.due_at, reminder_count: a.reminder_count,
+        overall_score: a.overall_score, recommendation: a.recommendation,
         comment_to_authors: a.comment_to_authors, comment_confidential: a.comment_confidential, completed_at: a.completed_at,
         scores: criteria.map((c) => ({ criterion: c.label, weight: c.weight, score: scores.find((s) => s.assignment_id === a.id && s.criterion_id === c.id)?.score ?? null })),
       })),
       log,
     };
   }
-  // Vue AUTEUR : rapports seulement après décision, sans aucune identité d'évaluateur
   return {
     ...base,
     view: 'author',
@@ -198,16 +229,16 @@ export async function submissionDetail(user, submissionId) {
   };
 }
 
-/** Évaluateur : liste de ses assignations, anonymisées (CO-04) */
+/** Évaluateur : liste de ses assignations actives, anonymisées (CO-05) */
 export async function myReviews(user) {
   const rows = await query(
     `SELECT ra.id AS assignment_id, ra.status AS review_status, ra.due_at, s.number, s.title, s.abstract, s.keywords,
-            s.current_version, t.title AS theme_title, e.title AS event_title
+            s.language, s.preferred_format, s.current_version, t.title AS theme_title, e.title AS event_title
        FROM review_assignments ra
        JOIN submissions s ON s.id = ra.submission_id
        JOIN themes t ON t.id = s.theme_id
        JOIN events e ON e.id = s.event_id
-      WHERE ra.reviewer_id = ?
+      WHERE ra.reviewer_id = ? AND ra.status <> 'coi_declined'
       ORDER BY ra.status = 'completed', ra.due_at`,
     [user.id],
   );
@@ -216,7 +247,7 @@ export async function myReviews(user) {
 
 async function ownAssignment(user, assignmentId) {
   const a = await one('SELECT * FROM review_assignments WHERE id = ?', [assignmentId]);
-  if (!a || a.reviewer_id !== user.id) throw notFound('Évaluation introuvable.');
+  if (!a || a.reviewer_id !== user.id || a.status === 'coi_declined') throw notFound('Évaluation introuvable.');
   return a;
 }
 
@@ -224,7 +255,7 @@ export async function reviewDetail(user, assignmentId) {
   const a = await ownAssignment(user, assignmentId);
   const row = await one(
     `SELECT ra.id AS assignment_id, ra.status AS review_status, ra.due_at, s.id AS sid, s.event_id, s.number, s.title, s.abstract, s.keywords,
-            s.current_version, t.title AS theme_title, e.title AS event_title
+            s.language, s.preferred_format, s.current_version, t.title AS theme_title, e.title AS event_title
        FROM review_assignments ra JOIN submissions s ON s.id = ra.submission_id
        JOIN themes t ON t.id = s.theme_id JOIN events e ON e.id = s.event_id WHERE ra.id = ?`,
     [a.id],
@@ -236,15 +267,14 @@ export async function reviewDetail(user, assignmentId) {
     submission: toBlindSubmission(row),
     criteria,
     review: {
-      scores, overall_score: a.overall_score, comment_to_authors: a.comment_to_authors,
-      comment_confidential: a.comment_confidential, completed_at: a.completed_at,
+      scores, overall_score: a.overall_score, recommendation: a.recommendation,
+      comment_to_authors: a.comment_to_authors, comment_confidential: a.comment_confidential, completed_at: a.completed_at,
     },
-    // Copie anonymisée (métadonnées effacées), URL signée et temporaire
     file_url: file ? signedUrl('sub', file.id, 'anon') : null,
   };
 }
 
-/** CO-05 — Enregistrement de l'évaluation ; note globale calculée côté serveur */
+/** CO-06 — Enregistrement de l'évaluation ; note globale calculée côté serveur */
 export async function submitReview(user, assignmentId, body, ip) {
   const a = await ownAssignment(user, assignmentId);
   const sub = await one('SELECT * FROM submissions WHERE id = ?', [a.submission_id]);
@@ -263,14 +293,14 @@ export async function submitReview(user, assignmentId, body, ip) {
       await exec('INSERT INTO review_scores (assignment_id, criterion_id, score) VALUES (?, ?, ?)', [a.id, s.criterion_id, s.score], conn);
     }
     await exec(
-      `UPDATE review_assignments SET status = 'completed', overall_score = ?, comment_to_authors = ?, comment_confidential = ?, completed_at = ? WHERE id = ?`,
-      [overall, data.comment_to_authors, data.comment_confidential, now, a.id], conn,
+      `UPDATE review_assignments SET status = 'completed', overall_score = ?, recommendation = ?, comment_to_authors = ?, comment_confidential = ?, completed_at = ? WHERE id = ?`,
+      [overall, data.recommendation, data.comment_to_authors, data.comment_confidential, now, a.id], conn,
     );
     const pending = await one(`SELECT COUNT(*) AS n FROM review_assignments WHERE submission_id = ? AND status = 'assigned'`, [sub.id], conn);
     if (Number(pending.n) === 0 && sub.status === 'under_review') {
       await exec(`UPDATE submissions SET status = 'reviewed' WHERE id = ?`, [sub.id], conn);
     }
-    await audit({ eventId: sub.event_id, actorId: user.id, action: 'review.completed', targetType: 'submission', targetId: sub.id, details: { overall }, ip }, conn);
+    await audit({ eventId: sub.event_id, actorId: user.id, action: 'review.completed', targetType: 'submission', targetId: sub.id, details: { overall, recommendation: data.recommendation }, ip }, conn);
   });
   const event = await loadEvent(sub.event_id);
   const chairs = await query(`SELECT user_id FROM committee_members WHERE event_id = ? AND role = 'chair'`, [sub.event_id]);
@@ -281,21 +311,22 @@ export async function submitReview(user, assignmentId, body, ip) {
   return { overall_score: overall };
 }
 
-/** CO-06 — Tableau de bord du président */
+/** CO-07 — Tableau de bord du président (avec détection de divergence et similarité CO-10) */
 export async function chairDashboard(eventId) {
   const subs = await query(
-    `SELECT s.id, s.number, s.title, s.status, s.decision, s.current_version, s.has_final, t.title AS theme,
+    `SELECT s.id, s.number, s.title, s.language, s.preferred_format, s.accepted_format, s.similarity_score,
+            s.status, s.decision, s.withdrawn_reason, s.current_version, s.has_final, t.title AS theme,
             (SELECT GROUP_CONCAT(DISTINCT sa.affiliation ORDER BY sa.affiliation SEPARATOR ' ; ') FROM submission_authors sa WHERE sa.submission_id = s.id) AS affiliations,
             (SELECT GROUP_CONCAT(sa.full_name ORDER BY sa.position SEPARATOR ', ') FROM submission_authors sa WHERE sa.submission_id = s.id) AS authors
        FROM submissions s JOIN themes t ON t.id = s.theme_id WHERE s.event_id = ? ORDER BY s.number`,
     [eventId],
   );
   const assigns = await query(
-    `SELECT ra.id, ra.submission_id, ra.status, ra.overall_score, ra.due_at, ra.reminder_count, ra.last_reminded_at,
+    `SELECT ra.id, ra.submission_id, ra.status, ra.overall_score, ra.recommendation, ra.due_at, ra.reminder_count, ra.last_reminded_at,
             u.full_name AS reviewer_name, cm.affiliation AS reviewer_affiliation
        FROM review_assignments ra JOIN submissions s ON s.id = ra.submission_id JOIN users u ON u.id = ra.reviewer_id
-       LEFT JOIN committee_members cm ON cm.user_id = ra.reviewer_id AND cm.event_id = s.event_id
-      WHERE s.event_id = ? ORDER BY ra.id`,
+       LEFT JOIN committee_members cm ON cm.user_id = ra.reviewer_id AND cm.event_id = s.event_id AND cm.committee = 'scientific'
+      WHERE s.event_id = ? AND ra.status <> 'coi_declined' ORDER BY ra.id`,
     [eventId],
   );
   const now = nowSql();
@@ -303,14 +334,21 @@ export async function chairDashboard(eventId) {
     const list = assigns.filter((a) => a.submission_id === s.id);
     const done = list.filter((a) => a.status === 'completed');
     const avg = done.length ? Math.round((done.reduce((x, a) => x + Number(a.overall_score), 0) / done.length) * 100) / 100 : null;
+    const scoreVals = done.map((a) => Number(a.overall_score));
+    const recs = new Set(done.map((a) => a.recommendation).filter(Boolean));
+    const spread = scoreVals.length >= 2 ? Math.max(...scoreVals) - Math.min(...scoreVals) : 0;
+    const divergence = done.length >= 2 && (spread >= 2.5 || (recs.has('accept') && recs.has('reject')));
     return {
       ...s,
       reviews_total: list.length,
       reviews_done: done.length,
       average_score: avg,
+      divergence,
+      divergence_spread: Math.round(spread * 100) / 100,
       late: list.filter((a) => a.status === 'assigned' && a.due_at && a.due_at < now).length,
       reviewers: list.map((a) => ({
-        name: a.reviewer_name, affiliation: a.reviewer_affiliation, status: a.status, score: a.overall_score,
+        name: a.reviewer_name, affiliation: a.reviewer_affiliation, status: a.status,
+        score: a.overall_score, recommendation: a.recommendation,
         due_at: a.due_at, reminders: a.reminder_count,
       })),
     };

@@ -11,7 +11,7 @@ import { randomCode } from './tokens.js';
 import { accommodationOffers } from './registrations.js';
 import { EVENT_TYPE_LABELS, formatMoney } from './labels.js';
 
-const EDITABLE_ALWAYS = ['title_en', 'description', 'description_en', 'submission_format'];
+const EDITABLE_ALWAYS = ['title_en', 'cover_image', 'description', 'description_en', 'submission_format'];
 const DEFAULT_CRITERIA = [
   { label: 'Originalité', weight: 30 },
   { label: 'Qualité scientifique et méthodologie', weight: 40 },
@@ -96,6 +96,7 @@ export async function saveEvent(user, eventId, data, access, ip) {
     format: data.format,
     title: data.title,
     title_en: data.title_en,
+    cover_image: data.cover_image,
     description: data.description,
     description_en: data.description_en,
     objectives: data.objectives,
@@ -438,7 +439,7 @@ export async function eventDetail(event, access, user) {
 export async function publicEvent(slug) {
   return cached(`public:event:${slug}`, 30000, async () => {
     const ev = await one(
-      `SELECT e.id, e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.description, e.description_en, e.objectives,
+      `SELECT e.id, e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.cover_image, e.description, e.description_en, e.objectives,
               e.start_date, e.end_date, e.location, e.room_code, e.max_capacity, e.cfp_open_date, e.cfp_deadline,
               e.review_deadline, e.author_reg_deadline, e.submission_format, e.status, e.published_at, e.asjp_doi, e.bib_reference,
               en.name AS entity_name, u.full_name AS organizer_name
@@ -501,7 +502,7 @@ export async function publicEvent(slug) {
 
 export async function publicEventList() {
   return cached('public:list', 30000, () => query(
-    `SELECT e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.start_date, e.end_date, e.location,
+    `SELECT e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.cover_image, e.start_date, e.end_date, e.location,
             e.cfp_open_date, e.cfp_deadline, e.status, en.name AS entity_name, en.faculty_id
        FROM events e JOIN entities en ON en.id = e.entity_id
       WHERE e.status IN ('validated','closed')

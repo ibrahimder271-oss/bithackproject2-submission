@@ -103,6 +103,7 @@ CREATE TABLE events (
   format                    ENUM('presential','hybrid','online') NOT NULL DEFAULT 'presential',
   title                     VARCHAR(250) NOT NULL,
   title_en                  VARCHAR(250) NULL,
+  cover_image               VARCHAR(255) NULL,
   description               TEXT NULL,
   description_en            TEXT NULL,
   objectives                TEXT NULL,

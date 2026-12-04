@@ -296,15 +296,16 @@ async function createRegistrationRow({ event, userId = null, category, attendanc
 async function seedCnia2027({ e, u }) {
   const cniaRes = await exec(
     `INSERT INTO events
-       (slug, type, scope, format, title, title_en, description, description_en, objectives, organizer_id, entity_id,
+       (slug, type, scope, format, title, title_en, cover_image, description, description_en, objectives, organizer_id, entity_id,
         start_date, end_date, location, room_code, room_reservation_ref, max_capacity, estimated_budget, allocated_budget, budget_code,
         status, cfp_open_date, cfp_deadline, review_deadline, author_reg_deadline, submission_format, reviewers_per_submission,
         submitted_at, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'cnia-2027', 'conf_nat', 'national', 'hybrid',
       "Conférence Nationale sur l'Intelligence Artificielle (CNIA 2027)",
       'National Conference on Artificial Intelligence (CNIA 2027)',
+      '/assets/events/ai-conf.jpg',
       "Édition annuelle réunissant chercheurs et industriels algériens autour de l'IA appliquée, du TALN arabe/français et de la gouvernance des données.",
       'Annual national conference on applied AI, Arabic/French NLP, and data governance.',
       'Promouvoir la recherche nationale en IA et structurer les coopérations université-entreprise.',
@@ -488,14 +489,15 @@ async function seedCnia2027({ e, u }) {
 async function seedJecs2026({ e, u }) {
   const jecsRes = await exec(
     `INSERT INTO events
-       (slug, type, scope, format, title, title_en, description, objectives, organizer_id, entity_id,
+       (slug, type, scope, format, title, title_en, cover_image, description, objectives, organizer_id, entity_id,
         start_date, end_date, location, room_code, max_capacity, estimated_budget, allocated_budget, budget_code,
         status, cfp_open_date, cfp_deadline, review_deadline, reviewers_per_submission, submitted_at, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'jecs-2026', 'journee_etude', 'local', 'presential',
       "Journée d'Étude sur la Cybersécurité et les Systèmes (JECS 2026)",
       'Study Day on Cybersecurity and Systems (JECS 2026)',
+      '/assets/events/cyber-sec.jpg',
       'Journée scientifique clôturée servant de référence pour les actes, attestations QR, archivage BIB et indexation ASJP.',
       'Diffusion des travaux de sécurité réseau du département.',
       u.org.id, e.dep_info,
@@ -562,42 +564,42 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
   const extra = [
     // 1) Local en attente N1 (chef_info -> doyen_ft)
     {
-      slug: 'jiia-2027', type: 'journee_etude', scope: 'local', format: 'presential',
+      slug: 'jiia-2027', type: 'journee_etude', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: "Journée d'Initiation à l'Ingénierie Automatique (JIIA 2027)",
       org: u.org, ent: e.dep_info, start: dateIn(40), end: dateIn(40), room: 'SALLE-SEMIN-INFO',
       cap: 60, est: 45000, alloc: null, status: 'submitted', withSub: false,
     },
     // 2) International approuvé par N4 + N2, en attente N3 (rectorat)
     {
-      slug: 'icai-2027', type: 'conf_int', scope: 'international', format: 'hybrid',
+      slug: 'icai-2027', type: 'conf_int', scope: 'international', format: 'hybrid', cover: '/assets/events/ai-conf.jpg',
       title: 'International Conference on Applied Informatics (ICAI 2027)',
       org: u.dir_lri, ent: e.lab, start: dateIn(105), end: dateIn(107), room: 'AMPHI-A',
       cap: 300, est: 900000, alloc: null, status: 'n2_approved', withSub: false,
     },
     // 3) Chevauchement dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
     {
-      slug: 'wds-ft-2027', type: 'workshop', scope: 'local', format: 'presential',
+      slug: 'wds-ft-2027', type: 'workshop', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: 'Workshop Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
       org: u.brahimi, ent: e.dep_elec, start: dateIn(75), end: dateIn(76), room: 'SALLE-CONF-1',
       cap: 80, est: 60000, alloc: null, status: 'n1_approved', withSub: false,
     },
     // 4) Brouillon international < 90 jours (délai RG-14 insuffisant à la soumission)
     {
-      slug: 'colloque-retard-2027', type: 'colloque_int', scope: 'international', format: 'online',
+      slug: 'colloque-retard-2027', type: 'colloque_int', scope: 'international', format: 'online', cover: '/assets/events/science-research.jpg',
       title: 'Colloque International Express (test RG-14 < 90 jours)',
       org: u.org, ent: e.dep_info, start: dateIn(45), end: dateIn(46), room: null,
       cap: 200, est: 120000, alloc: null, status: 'draft', withSub: false,
     },
     // 5) Faculté des Sciences (pour comparaison 8 facultés TB-03 N3)
     {
-      slug: 'mathematiques-appl-2026', type: 'colloque_nat', scope: 'national', format: 'presential',
+      slug: 'mathematiques-appl-2026', type: 'colloque_nat', scope: 'national', format: 'presential', cover: '/assets/events/science-research.jpg',
       title: 'Colloque National de Mathématiques Appliquées (CNMA)',
       org: u.aitali, ent: e.dep_math, start: dateIn(-20), end: dateIn(-19), room: 'SALLE-CONF-2',
       cap: 120, est: 160000, alloc: 140000, status: 'closed', withSub: true,
     },
     // 6) Faculté des Sciences de l'Ingéniorat (pour comparaison 8 facultés TB-03 N3)
     {
-      slug: 'genie-meca-2027', type: 'seminaire', scope: 'local', format: 'presential',
+      slug: 'genie-meca-2027', type: 'seminaire', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: 'Séminaire Innovation Mécanique & Matériaux',
       org: u.belkacem, ent: e.dep_gm, start: dateIn(35), end: dateIn(35), room: 'SALLE-SEMIN-FSI',
       cap: 80, est: 75000, alloc: 70000, status: 'validated', withSub: false,
@@ -607,11 +609,11 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
   for (const item of extra) {
     const res = await exec(
       `INSERT INTO events
-         (slug, type, scope, format, title, description, organizer_id, entity_id,
+         (slug, type, scope, format, title, cover_image, description, organizer_id, entity_id,
           start_date, end_date, location, room_code, max_capacity, estimated_budget, allocated_budget, status, cfp_open_date, cfp_deadline)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        item.slug, item.type, item.scope, item.format, item.title,
+        item.slug, item.type, item.scope, item.format, item.title, item.cover,
         `Manifestation de démonstration (${item.slug}).`, item.org.id, item.ent,
         item.start, item.end, 'UBMA Annaba', item.room, item.cap, item.est, item.alloc, item.status,
         dtIn(-15), dtIn(20),

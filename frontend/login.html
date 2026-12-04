@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion — Manifestations scientifiques UBMA</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/login.js"></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+  <main id="main" tabindex="-1">
+    <section class="page-banner">
+      <div class="page-banner-inner">
+        <nav aria-label="Fil d'Ariane" class="breadcrumb">
+          <a href="/" data-i18n="home">Accueil</a>
+          <span aria-hidden="true">›</span>
+          <span data-i18n="login">Connexion</span>
+        </nav>
+        <h1 class="mb-0" data-i18n="login_title">Connexion à votre espace</h1>
+        <p class="muted mb-0" data-i18n="login_sub">Accédez à votre espace personnel d'organisateur, d'évaluateur, d'auteur ou de validation institutionnelle.</p>
+      </div>
+    </section>
+
+    <section class="container">
+      <div id="login-layout" class="auth-single">
+        <form id="login-form" class="card stack">
+          <div class="stack-sm">
+            <h2 class="mb-0" data-i18n="login_creds">Identifiants</h2>
+            <p class="small muted mb-0" data-i18n="login_creds_sub">Connectez-vous avec votre compte universitaire ou externe.</p>
+          </div>
+
+          <div class="field">
+            <label for="login-email"><span data-i18n="email">Adresse e-mail</span> *</label>
+            <input id="login-email" name="email" type="email" required autocomplete="email" placeholder="prenom.nom@univ-annaba.dz">
+          </div>
+
+          <div class="field">
+            <label for="login-password"><span data-i18n="password">Mot de passe</span> *</label>
+            <input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••••">
+          </div>
+
+          <div id="login-error"></div>
+
+          <button type="submit" class="btn lg block" id="login-submit" data-i18n="login_btn">Se connecter</button>
+
+          <hr>
+          <div class="row between small">
+            <span class="muted" data-i18n="login_no_acct">Auteur ou évaluateur externe ?</span>
+            <a href="/signup.html"><strong data-i18n="login_create_ext">Créer un compte externe →</strong></a>
+          </div>
+        </form>
+
+        <section id="demo-panel" class="card stack-sm hidden">
+          <div>
+            <h2 class="mb-0" data-i18n="demo_quick_title">Accès rapide par profil</h2>
+            <p class="small muted mb-0" data-i18n="demo_quick_sub">Cliquez sur un profil pour vous connecter directement.</p>
+          </div>
+          <div id="demo-list" class="grid-2"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

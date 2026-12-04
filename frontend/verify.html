@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vérifier un document — UBMA Manifestations</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/verify.js"></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+  <main id="main" tabindex="-1">
+    <section class="page-banner">
+      <div class="page-banner-inner page-banner-centered">
+        <nav aria-label="Fil d'Ariane" class="breadcrumb">
+          <a href="/" data-i18n="home">Accueil</a>
+          <span aria-hidden="true">›</span>
+          <span data-i18n="nav_verify">Vérifier un document</span>
+        </nav>
+        <h1 data-i18n="verify_title">Vérification d'authenticité</h1>
+        <p class="muted" data-i18n="verify_sub">Contrôlez en ligne l'authenticité d'une attestation, d'un badge nominatif, d'un reçu de paiement ou d'un livre d'actes via son code QR à 20 caractères.</p>
+      </div>
+    </section>
+
+    <section class="container-narrow stack">
+      <form id="verify-form" class="card stack-sm">
+        <label for="verify-code" class="field-label" data-i18n="verify_label">Code de vérification (20 caractères alphanumériques)</label>
+        <div class="row">
+          <input id="verify-code" type="text" class="mono flex-1" maxlength="20" minlength="20" pattern="[A-Za-z0-9]{20}" required placeholder="ABCD2345EFGH6789JKLM">
+          <button type="submit" class="btn lg" id="verify-btn" data-i18n="verify">Vérifier</button>
+        </div>
+        <span class="hint" data-i18n="verify_hint">Le code figure sous le QR Code imprimé sur le document PDF.</span>
+      </form>
+
+      <div id="verify-result"></div>
+    </section>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

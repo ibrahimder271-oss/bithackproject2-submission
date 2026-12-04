@@ -1,0 +1,19 @@
+{
+  "name": "r6-manifestations-scientifiques-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PUI R6 — Workspace root (backend/ + frontend/)",
+  "scripts": {
+    "install:backend": "npm --prefix backend install",
+    "dev": "npm --prefix backend run dev",
+    "build": "npm --prefix backend run build",
+    "start": "npm --prefix backend start",
+    "db:init": "npm --prefix backend run db:init",
+    "db:seed": "npm --prefix backend run db:seed",
+    "setup": "npm --prefix backend run setup",
+    "cron": "npm --prefix backend run cron",
+    "test": "npm --prefix backend test",
+    "test:e2e": "npm --prefix backend run test:e2e",
+    "docs:openapi": "npm --prefix backend run docs:openapi"
+  }
+}

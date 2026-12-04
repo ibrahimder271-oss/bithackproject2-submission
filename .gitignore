@@ -1,0 +1,25 @@
+# Secrets — ne JAMAIS committer
+.env
+.env.*
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Dépendances / build
+node_modules/
+backend/node_modules/
+.next/
+backend/.next/
+out/
+backend/out/
+
+# Fichiers déposés et documents générés (données personnelles)
+backend/storage/uploads/*
+backend/storage/generated/*
+!backend/storage/uploads/.gitkeep
+!backend/storage/generated/.gitkeep
+
+# Divers
+npm-debug.log*
+.DS_Store
+*.log

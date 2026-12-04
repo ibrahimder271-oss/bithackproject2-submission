@@ -144,6 +144,9 @@ export const eventDraftSchema = z.strictObject({
   format: z.enum(EVENT_FORMATS).optional(),
   title: text(3, 250, 'Le titre'),
   title_en: optText(250),
+  cover_image: z.string().trim().max(255)
+    .regex(/^\/(assets\/events\/[a-z0-9-]+\.(png|jpg|webp)|api\/public\/covers\/[a-f0-9-]{36}\.(png|jpg|webp))$/i, 'Chemin d’image invalide.')
+    .optional().nullable().or(z.literal('')).transform((v) => v || null),
   description: optText(5000),
   description_en: optText(5000),
   objectives: optText(5000),

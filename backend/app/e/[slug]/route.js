@@ -83,23 +83,35 @@ function renderEventHtml(ev, accommodation) {
     : '';
 
   const altTitle = ev.title_en && ev.title_en !== ev.title ? ev.title_en : '';
+  const coverHay = `${ev.title || ''} ${ev.title_en || ''} ${ev.slug || ''}`.toLowerCase();
+  const coverUrl = ev.cover_image || (
+    /cyber|sécurit|securit|syst|rés|res|crypto/.test(coverHay) ? '/assets/events/cyber-sec.jpg'
+      : /\bia\b|\bai\b|intelligen|informati|data|taln|nlp/.test(coverHay) ? '/assets/events/ai-conf.jpg'
+      : /workshop|atelier|méca|meca|embarqu|robot|génie|genie|auto/.test(coverHay) || ['workshop', 'journee_etude'].includes(ev.type) ? '/assets/events/engineering-workshop.jpg'
+      : '/assets/events/science-research.jpg'
+  );
 
   return `<section class="hero">
-    <div class="inner">
-      <div class="row mb-1">
-        <span class="chip brand">${esc(EVENT_TYPE_LABELS[ev.type] || ev.type)}</span>
-        <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
+    <div class="inner hero-cover-grid">
+      <div>
+        <div class="row mb-1">
+          <span class="chip brand">${esc(EVENT_TYPE_LABELS[ev.type] || ev.type)}</span>
+          <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
+        </div>
+        <h1>${esc(ev.title)}</h1>
+        ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
+        <div class="meta">
+          <span>${esc(dateRange)}</span>
+          <span>${esc(ev.location || '—')}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
+          <span>${esc(ev.entity_name)}</span>
+        </div>
+        <div class="actions">
+          ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
+          ${cfpStatus === 'open' ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">Soumettre une communication</a>` : ''}
+        </div>
       </div>
-      <h1>${esc(ev.title)}</h1>
-      ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
-      <div class="meta">
-        <span>${esc(dateRange)}</span>
-        <span>${esc(ev.location || '—')}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
-        <span>${esc(ev.entity_name)}</span>
-      </div>
-      <div class="actions">
-        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
-        ${cfpStatus === 'open' ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">Soumettre une communication</a>` : ''}
+      <div class="hero-cover-frame">
+        <img src="${esc(coverUrl)}" alt="${esc(ev.title)}">
       </div>
     </div>
   </section>

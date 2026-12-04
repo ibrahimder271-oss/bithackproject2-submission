@@ -95,6 +95,10 @@ const spec = {
       get: op('Événements (M1)', 'Programme (éditeur) + communications acceptées', { params: [idParam()], responses: { 200: ok('Programme') } }),
       put: op('Événements (M1)', 'Enregistrer le programme (EV-06)', { params: [idParam()], requestBody: body(ref('ProgramInput')), responses: { 200: ok('Publié') }, errors: [400, 403, 409] }),
     },
+    '/api/events/{id}/cover': {
+      post: op('Événements (M1)', "Téléverser l'image de couverture (PNG/JPG/WEBP, 3 Mo max)", { params: [idParam()], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } } } }, responses: { 200: ok('Image enregistrée') }, errors: [400, 403, 413] }),
+    },
+    '/api/public/covers/{file}': { get: op('Page publique (M2)', 'Image de couverture téléversée', { security: [], params: [{ name: 'file', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Image' } }, errors: [404] }) },
     '/api/public/events': { get: op('Page publique (M2)', 'Événements publiés (après N3)', { security: [], responses: { 200: ok('Liste') } }) },
     '/api/public/events/{slug}': { get: op('Page publique (M2)', 'Page publique générée (cache 30 s)', { security: [], params: [{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: ok('Événement public') }, errors: [404] }) },
     '/api/events/{id}/submissions': {
@@ -183,7 +187,7 @@ const spec = {
         properties: {
           type: { type: 'string', enum: ['conf_int', 'conf_nat', 'colloque_int', 'colloque_nat', 'ecole_thematique', 'journee_etude', 'seminaire', 'workshop', 'journee_doctorale', 'table_ronde'] },
           format: { type: 'string', enum: ['presential', 'hybrid', 'online'] }, max_capacity: { type: 'integer' }, author_reg_deadline: { type: 'string', format: 'date' },
-          title: { type: 'string' }, title_en: { type: 'string' },
+          title: { type: 'string' }, title_en: { type: 'string' }, cover_image: { type: 'string', nullable: true },
           description: { type: 'string' }, description_en: { type: 'string' }, objectives: { type: 'string' }, entity_id: { type: 'integer' },
           start_date: { type: 'string', format: 'date' }, end_date: { type: 'string', format: 'date' }, location: { type: 'string' }, room_code: { type: 'string' },
           estimated_budget: { type: 'number' }, cfp_open_date: { type: 'string', format: 'date-time' }, cfp_deadline: { type: 'string', format: 'date-time' },

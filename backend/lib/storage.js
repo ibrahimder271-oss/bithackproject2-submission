@@ -22,11 +22,14 @@ const ROOT = existsSync(path.join(cwd, 'storage'))
   : path.join(cwd, 'backend', 'storage');
 export const UPLOAD_DIR = path.join(ROOT, 'uploads');
 export const GENERATED_DIR = path.join(ROOT, 'generated');
+export const COVER_DIR = path.join(ROOT, 'covers');
 const SAFE_NAME = /^[a-f0-9-]{36}(\.anon)?\.pdf$/;
+const SAFE_COVER = /^[a-f0-9-]{36}\.(png|jpg|webp)$/;
 
 export async function ensureDirs() {
   await mkdir(UPLOAD_DIR, { recursive: true });
   await mkdir(GENERATED_DIR, { recursive: true });
+  await mkdir(COVER_DIR, { recursive: true });
 }
 
 /** Valide un File (FormData) et renvoie son contenu */
@@ -87,6 +90,38 @@ export async function storeGenerated(buf) {
 export async function readStored(dir, name) {
   if (!SAFE_NAME.test(name)) throw badRequest('Nom de fichier invalide.'); // anti path traversal
   return readFile(path.join(dir === 'generated' ? GENERATED_DIR : UPLOAD_DIR, name));
+}
+
+function detectImageExt(buf) {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'png';
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'jpg';
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  return null;
+}
+
+export async function storeCoverUpload(file) {
+  if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
+    throw badRequest('Le fichier image est obligatoire.');
+  }
+  const max = 3 * 1024 * 1024;
+  if (file.size > max) throw new HttpError(413, 'Image trop volumineuse (max 3 Mo).');
+  if (file.size < 100) throw badRequest('Image vide ou corrompue.');
+  const buf = Buffer.from(await file.arrayBuffer());
+  const ext = detectImageExt(buf);
+  if (!ext) throw badRequest('Format image non supporté (PNG, JPG ou WEBP uniquement).');
+  await ensureDirs();
+  const fileName = `${randomUUID()}.${ext}`;
+  await writeFile(path.join(COVER_DIR, fileName), buf, { mode: 0o640 });
+  return `/api/public/covers/${fileName}`;
+}
+
+export async function readCoverFile(fileName) {
+  if (!SAFE_COVER.test(String(fileName || ''))) throw badRequest('Image invalide.');
+  const buf = await readFile(path.join(COVER_DIR, fileName));
+  const ext = fileName.split('.').pop();
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  return { buf, mime };
 }
 
 // ---------------- URL signées temporaires ----------------

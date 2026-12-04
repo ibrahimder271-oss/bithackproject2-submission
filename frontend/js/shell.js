@@ -58,14 +58,20 @@ function renderHeader(session, opts) {
          <span>${esc(t('login'))}</span>
        </a>`;
 
-  const subbarHtml = user
-    ? `<div class="header-subbar">
-        <div class="header-subbar-inner">
-          <span>${esc(`${tl('role', user.role)} · ${user.institution || 'UBMA'}`)}</span>
-          <span class="mono">${esc(user.email || '')}</span>
-        </div>
-      </div>`
-    : '';
+  const defaultLeft = user
+    ? `${tl('role', user.role)} · ${user.institution || 'UBMA'}`
+    : `${t('uni_name')} · ${t('portal_sub')}`;
+  const defaultRight = user
+    ? (user.email || '')
+    : `${t('nav_events')} · ${t('nav_verify')}`;
+
+  const subbarHtml = `
+    <div id="ubma-subbar" class="header-subbar">
+      <div class="header-subbar-inner">
+        <span id="ubma-subbar-left">${esc(subbarLeft || defaultLeft)}</span>
+        <span id="ubma-subbar-right" class="mono">${esc(subbarRight || defaultRight)}</span>
+      </div>
+    </div>`;
 
   return `
     <div class="header-main">
@@ -101,6 +107,13 @@ function renderFooter() {
       </div>
       <div class="small muted">${esc(t('footer_right'))}</div>
     </div>`;
+}
+
+export function setSubbar(left, right = '') {
+  const leftEl = document.getElementById('ubma-subbar-left');
+  const rightEl = document.getElementById('ubma-subbar-right');
+  if (leftEl && left != null) leftEl.textContent = left;
+  if (rightEl && right != null) rightEl.textContent = right;
 }
 
 export async function initShell(opts = {}) {
@@ -140,6 +153,26 @@ export async function initShell(opts = {}) {
   };
 
   paint();
+  if (!window.__ubmaScrollBound) {
+    window.__ubmaScrollBound = true;
+    let lastY = window.scrollY || 0;
+    let ticking = false;
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const sub = document.getElementById('ubma-subbar');
+        const y = window.scrollY || 0;
+        if (sub) {
+          if (y <= 18) sub.classList.remove('subbar-collapsed');
+          else if (y > 40 && y - lastY > 3) sub.classList.add('subbar-collapsed');
+          else if (lastY - y > 3) sub.classList.remove('subbar-collapsed');
+        }
+        lastY = y;
+        ticking = false;
+      });
+    }, { passive: true });
+  }
   window.addEventListener('ubma:langchange', () => paint());
   return session;
 }

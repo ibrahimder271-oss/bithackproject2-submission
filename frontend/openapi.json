@@ -1247,6 +1247,94 @@
         }
       }
     },
+    "/api/events/{id}/cover": {
+      "post": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Téléverser l'image de couverture (PNG/JPG/WEBP, 3 Mo max)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Image enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/public/covers/{file}": {
+      "get": {
+        "tags": [
+          "Page publique (M2)"
+        ],
+        "summary": "Image de couverture téléversée",
+        "security": [],
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api/public/events": {
       "get": {
         "tags": [
@@ -3744,6 +3832,10 @@
           },
           "title_en": {
             "type": "string"
+          },
+          "cover_image": {
+            "type": "string",
+            "nullable": true
           },
           "description": {
             "type": "string"

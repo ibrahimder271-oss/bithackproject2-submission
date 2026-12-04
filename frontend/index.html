@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portail scientifique — Université Badji Mokhtar Annaba</title>
+  <meta name="description" content="Portail scientifique et manifestations scientifiques de l'Université Badji Mokhtar - Annaba.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/portal.js"></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main id="main" tabindex="-1">
+    <section class="page-banner">
+      <div class="page-banner-inner page-banner-centered">
+        <h1 data-i18n="hero_title">Portail scientifique de l’UBMA</h1>
+        <p class="muted" data-i18n="hero_desc">Manifestations scientifiques, soumissions en ligne, inscriptions et suivi éditorial.</p>
+      </div>
+    </section>
+
+    <section class="shortcuts-strip">
+      <div class="shortcuts-grid">
+        <a href="/app.html#/submissions" class="shortcut-tile">
+          <div class="shortcut-circle navy" id="sc-icon-submit"></div>
+          <span class="shortcut-title" data-i18n="shortcut_submit">SOUMETTRE UNE COMMUNICATION</span>
+          <span class="small muted" data-i18n="shortcut_submit_sub">Déposer un manuscrit et suivre son évaluation</span>
+        </a>
+        <a href="/register.html" class="shortcut-tile">
+          <div class="shortcut-circle green" id="sc-icon-register"></div>
+          <span class="shortcut-title" data-i18n="shortcut_register">INSCRIPTION &amp; DOSSIER</span>
+          <span class="small muted" data-i18n="shortcut_register_sub">S'inscrire en ligne ou retrouver badge et reçu</span>
+        </a>
+        <a href="/app.html#/events/new" class="shortcut-tile">
+          <div class="shortcut-circle crimson" id="sc-icon-propose"></div>
+          <span class="shortcut-title" data-i18n="shortcut_propose">PROPOSER UN ÉVÉNEMENT</span>
+          <span class="small muted" data-i18n="shortcut_propose_sub">Espace enseignants &amp; laboratoires</span>
+        </a>
+      </div>
+    </section>
+
+    <section id="events" class="container stack">
+      <div class="row between">
+        <div>
+          <h2 class="mb-0" data-i18n="published_events">Manifestations scientifiques</h2>
+          <p class="muted small mb-0" data-i18n="published_events_sub">Sélectionnez un événement pour consulter son programme, soumettre ou vous inscrire.</p>
+        </div>
+        <form id="event-search-form" role="search" class="search-box">
+          <input id="event-search-input" type="search" aria-label="Rechercher" placeholder="Rechercher...">
+          <button type="submit" class="btn sm" aria-label="Rechercher" id="search-btn"></button>
+        </form>
+      </div>
+
+      <div class="row" role="group" aria-label="Filtres" id="filter-chips">
+        <button type="button" class="filter-chip" data-filter="all" aria-pressed="true">Tous</button>
+        <button type="button" class="filter-chip" data-filter="open" aria-pressed="false" data-i18n="filter_open">Appels ouverts</button>
+        <button type="button" class="filter-chip" data-filter="conf" aria-pressed="false" data-i18n="filter_conf">Conférences</button>
+        <button type="button" class="filter-chip" data-filter="workshop" aria-pressed="false" data-i18n="filter_workshop">Journées &amp; Workshops</button>
+        <button type="button" class="filter-chip" data-filter="closed" aria-pressed="false" data-i18n="filter_closed">Clôturés</button>
+      </div>
+
+      <div id="events-grid" class="grid-2">
+        <div class="card muted" data-i18n="loading">Chargement…</div>
+      </div>
+
+      <div id="events-empty" class="card hidden">
+        <p class="muted mb-0" data-i18n="no_events_match">Aucune manifestation ne correspond à votre recherche.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

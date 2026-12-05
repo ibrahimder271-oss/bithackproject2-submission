@@ -3,8 +3,8 @@ import { audit } from './audit.js';
 import { notifyUser } from './notify.js';
 import { conflict } from './errors.js';
 import {
-  buildAbstractsBook, buildAttendanceSheetPdf, buildFinalReport, buildParticipantsListPdf,
-  buildProceedings, buildProgramPdf, ensureDocument,
+  buildAbstractsBook, buildAttendanceSheetPdf, buildFinalReport, buildInvitationLetter,
+  buildParticipantsListPdf, buildProceedings, buildProgramPdf, buildRoleAttestation, ensureDocument,
 } from './documents.js';
 import { archive as bibArchive } from './mocks/bib.js';
 import { index as asjpIndex } from './mocks/asjp.js';
@@ -70,11 +70,82 @@ export async function closeEvent(event, user, { demo = false } = {}, ip = null) 
   if (event.status !== 'validated') throw conflict("Seul un événement validé peut être clôturé.");
   if (!eventIsOver(event) && !demo) throw conflict("L'événement n'est pas encore terminé.");
   await exec(`UPDATE events SET status = 'closed', closed_at = ? WHERE id = ?`, [nowSql(), event.id]);
-  await audit({ eventId: event.id, actorId: user.id, action: 'event.closed', targetType: 'event', targetId: event.id, ip });
+  await audit({ eventId: event.id, actorId: user?.id ?? null, action: 'event.closed', targetType: 'event', targetId: event.id, ip });
   const fresh = await loadEvent(event.id);
   const issued = await issueAllAttestations(fresh);
   invalidatePublic();
   return { status: 'closed', attestations_issued: issued };
+}
+
+/** Clôture automatique des événements / séminaires dont la date de fin est dépassée -> génération auto des attestations avec cachet du Recteur */
+export async function autoCloseEndedEvents() {
+  const today = new Date().toISOString().slice(0, 10);
+  const ended = await query(
+    `SELECT id FROM events WHERE status = 'validated' AND end_date IS NOT NULL AND end_date < ?`,
+    [today],
+  );
+  const results = [];
+  for (const row of ended) {
+    const ev = await loadEvent(row.id);
+    if (!ev) continue;
+    await exec(`UPDATE events SET status = 'closed', closed_at = COALESCE(closed_at, ?) WHERE id = ?`, [nowSql(), ev.id]);
+    await audit({
+      eventId: ev.id, actorId: null, action: 'event.closed',
+      targetType: 'event', targetId: ev.id, details: 'Clôture automatique en fin de manifestation — attestations générées',
+    });
+    const fresh = await loadEvent(ev.id);
+    const issued = await issueAllAttestations(fresh);
+    results.push({ event_id: ev.id, slug: ev.slug, attestations_issued: issued });
+  }
+  if (results.length) invalidatePublic();
+  return results;
+}
+
+/** PR-05 (Bonus) — Lettre d'invitation officielle PDF pour visa (Conférencier invité) */
+export async function issueSpeakerInvitationLetter(event, speakerId, user, ip = null) {
+  const speaker = await one('SELECT * FROM invited_speakers WHERE id = ? AND event_id = ?', [speakerId, event.id]);
+  if (!speaker) throw conflict('Conférencier introuvable.');
+  const doc = await ensureDocument(
+    { type: 'invitation_letter', targetType: 'speaker', targetId: speaker.id, eventId: event.id, holderName: speaker.full_name, regenerate: true },
+    (code) => buildInvitationLetter({ code, event, speaker }),
+  );
+  await audit({
+    eventId: event.id, actorId: user.id, action: 'speaker.invitation_letter',
+    targetType: 'speaker', targetId: speaker.id, ip,
+  });
+  return doc;
+}
+
+/** Bonus M6 — Attribution Prix meilleure communication / meilleur poster + certificat signé du Recteur */
+export async function setSubmissionAward(event, submissionId, award, user, ip = null) {
+  const sub = await one('SELECT * FROM submissions WHERE id = ? AND event_id = ?', [submissionId, event.id]);
+  if (!sub) throw conflict('Soumission introuvable.');
+  if (award && sub.status !== 'accepted') throw conflict('Seule une communication acceptée peut recevoir un prix.');
+  await exec('UPDATE submissions SET award = ? WHERE id = ?', [award || null, sub.id]);
+  let doc = null;
+  if (award) {
+    const firstAuthor = await one(
+      'SELECT full_name, affiliation FROM submission_authors WHERE submission_id = ? ORDER BY is_corresponding DESC, position LIMIT 1',
+      [sub.id],
+    );
+    const label = award === 'best_paper' ? 'Prix de la Meilleure Communication' : 'Prix du Meilleur Poster';
+    doc = await ensureDocument(
+      { type: 'award_attestation', targetType: 'submission', targetId: sub.id, eventId: event.id, holderName: firstAuthor?.full_name || 'Lauréat', regenerate: true },
+      (code) => buildRoleAttestation({
+        code, event, holderName: firstAuthor?.full_name || 'Lauréat', affiliation: firstAuthor?.affiliation || '',
+        kind: 'award_attestation', title: sub.title, extra: label,
+      }),
+    );
+    await notifyUser(sub.submitter_id, `Félicitations ! ${label} — ${event.title}`,
+      `Votre communication « ${sub.title} » (${sub.number}) a reçu le ${label}. Votre certificat officiel avec cachet du Recteur est disponible.`,
+      `/app.html#/submissions/${sub.id}`);
+  }
+  await audit({
+    eventId: event.id, actorId: user.id, action: 'submission.award',
+    targetType: 'submission', targetId: sub.id, details: { award }, ip,
+  });
+  invalidatePublic();
+  return { award, document_id: doc?.id || null };
 }
 
 /** M6 (D-01, D-02, D-04) — Génération des éditions MVP : programme, livre des résumés, liste, feuille d'émargement */

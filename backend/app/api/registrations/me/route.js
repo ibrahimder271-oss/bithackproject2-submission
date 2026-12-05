@@ -5,6 +5,7 @@ import { accommodationOffers, eventIsOver, issueAttestation, issuePaymentDocumen
 import { registrationTimeline } from '@/lib/timeline';
 import { signedUrl } from '@/lib/storage';
 import { loadEvent } from '@/lib/rbac';
+import { listRegistrationRequests } from '@/lib/requests';
 import { CATEGORY_LABELS, DOC_LABELS } from '@/lib/labels';
 
 /** Espace du participant (sans compte), authentifié par X-Registration-Token */
@@ -28,7 +29,8 @@ export const GET = route(async (request) => {
     registration: {
       full_name: reg.full_name, email: reg.email, institution: reg.institution, phone: reg.phone,
       category: reg.category, category_label: CATEGORY_LABELS[reg.category] || reg.category,
-      attendance_mode: reg.attendance_mode, amount: reg.amount, status: reg.status,
+      attendance_mode: reg.attendance_mode, dietary_needs: reg.dietary_needs, accessibility_needs: reg.accessibility_needs,
+      needs_meal: !!reg.needs_meal, amount: reg.amount, status: reg.status,
       transaction_ref: reg.transaction_ref, paid_at: reg.paid_at, present: !!reg.present, created_at: reg.created_at,
     },
     event: {
@@ -39,6 +41,7 @@ export const GET = route(async (request) => {
     payments,
     documents: docs.map((d) => ({ type: d.type, label: DOC_LABELS[d.type], verification_code: d.verification_code, created_at: d.created_at, url: signedUrl('doc', d.id) })),
     accommodation: { booking, offers: offers.map((o) => ({ ...o, remaining: Math.max(0, Number(o.remaining)) })) },
+    requests: await listRegistrationRequests(reg.id),
     timeline: registrationTimeline(reg, log, { attestation }),
   });
 });

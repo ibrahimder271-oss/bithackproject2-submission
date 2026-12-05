@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { exec, nowSql, one } from './db.js';
 import { randomCode } from './tokens.js';
 import { storeGenerated, readStored } from './storage.js';
-import { CATEGORY_LABELS, DECISION_LABELS, EVENT_TYPE_LABELS, FORMAT_LABELS, formatDate, formatDateTime, formatMoney } from './labels.js';
+import { CATEGORY_LABELS, DECISION_LABELS, EVENT_TYPE_LABELS, FORMAT_LABELS, eventTypeLabel, formatDate, formatDateTime, formatMoney } from './labels.js';
 
 /**
  * Documents PDF générés (M6 D-01 … D-05, RG-11) :
@@ -67,6 +67,26 @@ async function qrBlock(doc, code, x, y, size = 110) {
   doc.font('Helvetica').fontSize(7).fillColor(MUTED)
     .text(t(`Vérification : ${code}`), x - 20, y + size + 4, { width: size + 40, align: 'center' });
   doc.fillColor(INK);
+}
+
+/** Cachet et visa officiel du Recteur (UBMA Annaba) imprimé sur les attestations et lettres officielles */
+function drawRectorStamp(doc, cx, cy) {
+  const STAMP = '#0E3A7E';
+  const SEAL_ACCENT = '#A1000C';
+  doc.save();
+  doc.lineWidth(2).strokeColor(STAMP).circle(cx, cy, 42).stroke();
+  doc.lineWidth(0.8).strokeColor(SEAL_ACCENT).circle(cx, cy, 37).stroke();
+  doc.lineWidth(0.6).strokeColor(STAMP).circle(cx, cy, 24).stroke();
+
+  doc.fillColor(STAMP).font('Helvetica-Bold').fontSize(6.5)
+    .text('UNIVERSITE BADJI MOKHTAR', cx - 35, cy - 31, { width: 70, align: 'center' });
+  doc.fillColor(SEAL_ACCENT).font('Helvetica-Bold').fontSize(8)
+    .text('LE RECTEUR', cx - 32, cy - 8, { width: 64, align: 'center' });
+  doc.fillColor(STAMP).font('Helvetica').fontSize(5.8)
+    .text('VISA OFFICIEL · R6', cx - 32, cy + 3, { width: 64, align: 'center' });
+  doc.fillColor(STAMP).font('Helvetica-Bold').fontSize(6.5)
+    .text('ANNABA · ALGERIE', cx - 35, cy + 25, { width: 70, align: 'center' });
+  doc.restore();
 }
 
 // ---------------- Builders ----------------
@@ -137,13 +157,15 @@ export async function buildAttestation({ code, reg, event }) {
     doc.moveDown(0.6).font('Helvetica-Bold').fontSize(22).text(t(reg.full_name), { width: w - 120, align: 'center' });
     doc.font('Helvetica').fontSize(12).fillColor(MUTED).text(t(reg.institution), { width: w - 120, align: 'center' });
     doc.moveDown(0.8).fillColor(INK).fontSize(14).text(
-      t(`a participé (${reg.attendance_mode === 'online' ? 'en ligne' : 'en présentiel'}) en qualité de ${role} à la manifestation scientifique « ${event.title} » (${EVENT_TYPE_LABELS[event.type] || event.type}), ` +
+      t(`a participé (${reg.attendance_mode === 'online' ? 'en ligne' : 'en présentiel'}) en qualité de ${role} à la manifestation scientifique « ${event.title} » (${eventTypeLabel(event)}), ` +
         `tenue du ${formatDate(event.start_date)} au ${formatDate(event.end_date)} - ${event.location || ''}.`),
       110, doc.y, { width: w - 220, align: 'center' },
     );
-    doc.fontSize(11).text(t(`Fait à Annaba, le ${formatDate(nowSql())}`), w - 330, h - 150, { width: 250, align: 'center' });
-    doc.font('Helvetica-Bold').text(t("Le président du comité d'organisation"), w - 330, h - 130, { width: 250, align: 'center' });
-    doc.font('Helvetica').fontSize(10).text(t(event.organizer_name || ''), w - 330, h - 112, { width: 250, align: 'center' });
+    doc.fontSize(11).text(t(`Fait à Annaba, le ${formatDate(nowSql())}`), w - 340, h - 175, { width: 260, align: 'center' });
+    doc.font('Helvetica-Bold').text(t("Le Recteur de l'Université"), w / 2 - 125, h - 155, { width: 250, align: 'center' });
+    drawRectorStamp(doc, w / 2, h - 102);
+    doc.font('Helvetica-Bold').text(t("Le président du comité d'organisation"), w - 340, h - 155, { width: 260, align: 'center' });
+    doc.font('Helvetica').fontSize(10).text(t(event.organizer_name || ''), w - 340, h - 135, { width: 260, align: 'center' });
     await qrBlock(doc, code, 80, h - 190, 100);
   });
 }
@@ -155,12 +177,14 @@ export async function buildRoleAttestation({ code, event, holderName, affiliatio
     reviewer_attestation: "ATTESTATION D'ÉVALUATEUR",
     org_attestation: "ATTESTATION DE COMITÉ D'ORGANISATION",
     volunteer_attestation: 'ATTESTATION DE BÉNÉVOLAT',
+    award_attestation: 'CERTIFICAT DE DISTINCTION SCIENTIFIQUE',
   };
   const bodyLines = {
     comm_attestation: `a présenté la communication intitulée « ${title} » (${extra}) lors de la manifestation « ${event.title} »`,
     reviewer_attestation: `a contribué en qualité de membre évaluateur du comité scientifique (${extra}) pour la manifestation « ${event.title} »`,
     org_attestation: `a participé activement à l'organisation (${extra}) de la manifestation scientifique « ${event.title} »`,
     volunteer_attestation: `a participé en qualité de bénévole étudiant à l'accueil et au bon déroulement de la manifestation « ${event.title} »`,
+    award_attestation: `s'est distingué(e) en obtenant le prix « ${extra} » pour sa communication « ${title} » lors de « ${event.title} »`,
   };
   return render({ size: 'A4', layout: 'landscape', margin: 50, title: headings[kind] || 'Attestation' }, async (doc) => {
     const w = doc.page.width;
@@ -172,17 +196,45 @@ export async function buildRoleAttestation({ code, event, holderName, affiliatio
     doc.text(t(event.entity_name || ''), { width: w - 120, align: 'center' });
     doc.fillColor(BRAND).font('Helvetica-Bold').fontSize(26).text(t(headings[kind] || 'ATTESTATION'), 60, 115, { width: w - 120, align: 'center' });
     doc.fillColor(INK).font('Helvetica').fontSize(14).moveDown(1);
-    doc.text(t("Le comité d'organisation certifie que"), { width: w - 120, align: 'center' });
+    doc.text(t("Le Rectorat et le comité d'organisation certifient que"), { width: w - 120, align: 'center' });
     doc.moveDown(0.5).font('Helvetica-Bold').fontSize(22).text(t(holderName), { width: w - 120, align: 'center' });
     if (affiliation) doc.font('Helvetica').fontSize(12).fillColor(MUTED).text(t(affiliation), { width: w - 120, align: 'center' });
     doc.moveDown(0.8).fillColor(INK).fontSize(13).text(
       t(`${bodyLines[kind]}, tenue du ${formatDate(event.start_date)} au ${formatDate(event.end_date)} - ${event.location || ''}.`),
       100, doc.y, { width: w - 200, align: 'center' },
     );
-    doc.fontSize(11).text(t(`Fait à Annaba, le ${formatDate(nowSql())}`), w - 330, h - 150, { width: 250, align: 'center' });
-    doc.font('Helvetica-Bold').text(t("Le responsable de la manifestation"), w - 330, h - 130, { width: 250, align: 'center' });
-    doc.font('Helvetica').fontSize(10).text(t(event.organizer_name || ''), w - 330, h - 112, { width: 250, align: 'center' });
+    doc.fontSize(11).text(t(`Fait à Annaba, le ${formatDate(nowSql())}`), w - 340, h - 175, { width: 260, align: 'center' });
+    doc.font('Helvetica-Bold').text(t("Le Recteur de l'Université"), w / 2 - 125, h - 155, { width: 250, align: 'center' });
+    drawRectorStamp(doc, w / 2, h - 102);
+    doc.font('Helvetica-Bold').text(t("Le responsable de la manifestation"), w - 340, h - 155, { width: 260, align: 'center' });
+    doc.font('Helvetica').fontSize(10).text(t(event.organizer_name || ''), w - 340, h - 135, { width: 260, align: 'center' });
     await qrBlock(doc, code, 80, h - 190, 100);
+  });
+}
+
+/** PR-05 (Bonus) — Lettre officielle d'invitation pour visa (Conférencier invité) */
+export async function buildInvitationLetter({ code, event, speaker }) {
+  return render({ size: 'A4', margin: 55, title: "Lettre d'invitation officielle" }, async (doc) => {
+    header(doc, "Lettre d'invitation officielle (Visa & Mission)", 'Université Badji Mokhtar - Annaba · Rectorat');
+    doc.font('Helvetica').fontSize(10).fillColor(MUTED).text(t(`Annaba, le ${formatDate(nowSql())} · Réf. ${code}`), { align: 'right' });
+    doc.moveDown(1).fillColor(INK).fontSize(11).text(t(`À l'attention de : ${speaker.full_name}`));
+    doc.fillColor(MUTED).text(t(`Établissement d'origine : ${speaker.affiliation}`));
+    doc.moveDown(1).fillColor(INK).font('Helvetica-Bold').fontSize(12)
+      .text(t(`Objet : Invitation officielle en qualité de conférencier(ère) invité(e) — ${event.title}`));
+    doc.moveDown(0.8).font('Helvetica').fontSize(11).text(
+      t(`L'Université Badji Mokhtar - Annaba a l'honneur d'inviter ${speaker.full_name} (${speaker.affiliation}) ` +
+        `à participer en qualité de conférencier(ère) invité(e) à la manifestation scientifique « ${event.title} » (${eventTypeLabel(event)}), ` +
+        `qui se tiendra du ${formatDate(event.start_date)} au ${formatDate(event.end_date)} à ${event.location || 'Annaba, Algérie'}.`),
+      { align: 'justify' },
+    );
+    doc.moveDown(0.6).text(t(`Intitulé de la conférence plénière : « ${speaker.talk_title} » (${speaker.delivery_mode === 'remote' ? 'intervention à distance' : 'intervention en présentiel'}).`));
+    if (Number(speaker.travel_cost) > 0 || Number(speaker.accommodation_cost) > 0) {
+      doc.moveDown(0.5).text(t(`Prise en charge accordée par l'établissement : Transport ${formatMoney(speaker.travel_cost)} · Hébergement ${formatMoney(speaker.accommodation_cost)}.`));
+    }
+    doc.moveDown(1).text(t("La présente attestation d'invitation est délivrée pour servir et valoir ce que de droit auprès des services consulaires et administratifs compétents."));
+    doc.font('Helvetica-Bold').text(t("Le Recteur de l'Université"), 330, 560, { width: 200, align: 'center' });
+    drawRectorStamp(doc, 430, 625);
+    await qrBlock(doc, code, 60, 600, 95);
   });
 }
 
@@ -315,7 +367,7 @@ export async function buildProceedings({ code, event, papers }) {
     doc.fillColor('#ffffff').font('Helvetica').fontSize(12).text(t('Actes de la manifestation scientifique'), 60, 180, { align: 'center' });
     doc.font('Helvetica-Bold').fontSize(26).text(t(event.title), 60, 220, { align: 'center' });
     doc.font('Helvetica').fontSize(13).moveDown(1)
-      .text(t(`${EVENT_TYPE_LABELS[event.type] || event.type} · ${formatDate(event.start_date)} - ${formatDate(event.end_date)}`), { align: 'center' })
+      .text(t(`${eventTypeLabel(event)} · ${formatDate(event.start_date)} - ${formatDate(event.end_date)}`), { align: 'center' })
       .text(t(event.location || ''), { align: 'center' });
     doc.fontSize(11).text(t(`Université Badji Mokhtar - Annaba · ${event.entity_name || ''}`), 60, 700, { align: 'center' });
     const png = await qrPng(verificationUrl(code));
@@ -350,7 +402,7 @@ export async function buildProceedings({ code, event, papers }) {
 export async function buildFinalReport({ code, event, stats }) {
   return render({ size: 'A4', margin: 50, title: 'Rapport final' }, async (doc) => {
     header(doc, 'Rapport final de la manifestation', t(event.title));
-    kv(doc, 'Type :', EVENT_TYPE_LABELS[event.type] || event.type);
+    kv(doc, 'Type :', eventTypeLabel(event));
     kv(doc, 'Dates :', `${formatDate(event.start_date)} - ${formatDate(event.end_date)}`);
     kv(doc, 'Lieu :', event.location || '');
     kv(doc, 'Organisateur :', event.organizer_name);
@@ -367,7 +419,12 @@ export async function buildFinalReport({ code, event, stats }) {
     kv(doc, 'Budget prévisionnel :', formatMoney(event.estimated_budget));
     kv(doc, 'Budget alloué (validateur) :', formatMoney(event.allocated_budget));
     kv(doc, 'Recettes des inscriptions :', formatMoney(stats.revenue));
+    if (stats.partnerContributions) kv(doc, 'Contributions co-organisateurs / sponsors :', formatMoney(stats.partnerContributions));
     if (stats.speakerCosts) kv(doc, 'Prise en charge invités :', formatMoney(stats.speakerCosts));
+    if (stats.actualExpenses) kv(doc, 'Dépenses réelles engagées :', formatMoney(stats.actualExpenses));
+    if (stats.meals?.meals_needed != null) {
+      kv(doc, 'Restauration / Pauses-café :', `${stats.meals.meals_needed} repas · ${stats.meals.coffee_breaks || stats.registered} pauses-café`);
+    }
     for (const c of stats.revenueByCategory) kv(doc, `  ${CATEGORY_LABELS[c.category] || c.category} :`, formatMoney(c.amount));
     section('3. Bilan scientifique');
     kv(doc, 'Soumissions reçues :', String(stats.submissions));

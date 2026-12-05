@@ -2,7 +2,6 @@ import { route, json, badRequest } from '@/lib/http';
 import { requireUser } from '@/lib/auth';
 import { checkAvailability, listRooms } from '@/lib/mocks/r13';
 
-/** EV-05 — Salles R13 et vérification de disponibilité (API simulée) */
 export const GET = route(async (request) => {
   await requireUser();
   const sp = request.nextUrl.searchParams;

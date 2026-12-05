@@ -5,7 +5,6 @@ import { eventAccess, loadEvent } from '@/lib/rbac';
 import { checkIn } from '@/lib/registrations';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** IN-04 / IN-06 — Scan du QR Code du badge par l'ATS : confirme inscription + paiement et pointe la présence */
 export const POST = route(async (request) => {
   const user = await requireUser();
   enforce([{ key: `checkin:${user.id}`, limit: 240, windowMs: MIN }]);

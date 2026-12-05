@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { canCreateEvent } from '@/lib/rbac';
 import { one, query } from '@/lib/db';
 
-/** Recherche de comptes internes pour constituer le comité ou les collaborateurs */
 export const GET = route(async (request) => {
   const user = await requireUser();
   if (!canCreateEvent(user)) {

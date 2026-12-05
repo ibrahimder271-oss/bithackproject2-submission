@@ -12,7 +12,6 @@ export function requestRequiresDeanDirector(requestType) {
   return !DIRECT_RESOLVABLE_TYPES.has(requestType);
 }
 
-/** Dépôt d'une demande par un participant (connecté ou via son lien/jeton d'inscription) */
 export async function submitParticipantRequest(event, data, { user = null, reg = null } = {}, ip = null) {
   const fullName = reg?.full_name || user?.full_name || data.full_name;
   const email = reg?.email || user?.email || data.email;
@@ -59,7 +58,6 @@ export async function submitParticipantRequest(event, data, { user = null, reg =
     ip,
   });
 
-  // Notification organisateur + collaborateurs chargés des demandes
   const staff = await query(
     `SELECT DISTINCT user_id FROM (
        SELECT organizer_id AS user_id FROM events WHERE id = ?
@@ -80,7 +78,6 @@ export async function submitParticipantRequest(event, data, { user = null, reg =
   return { id: res.insertId, status: 'pending', requires_dean_director: Boolean(requiresDeanDirector) };
 }
 
-/** Vue complète des demandes & lots d'un événement pour organisateur / collaborateurs / N2 / N3 */
 export async function listEventRequests(eventId) {
   const [requests, batches] = await Promise.all([
     query(
@@ -124,7 +121,6 @@ export async function listEventRequests(eventId) {
   return { requests, batches, counts };
 }
 
-/** Analyse IA + option Traitement IA direct (rôles autorisés) */
 export async function runAiTriage(event, user, { applyDirect = false } = {}, ip = null) {
   const candidates = await query(
     `SELECT * FROM participant_requests WHERE event_id = ? AND status IN ('pending', 'ai_triaged')`,
@@ -240,7 +236,6 @@ export async function runAiTriage(event, user, { applyDirect = false } = {}, ip 
   return { analyzed: candidates.length, direct_resolved: directResolved, ready_for_batch: readyForBatch, waitlisted, rejected };
 }
 
-/** Traitement unitaire direct par l'organisateur / collaborateur (bloqué si approbation requiert Doyen + Directeur) */
 export async function decideSingleRequest(event, requestId, user, { decision, note = null }, ip = null) {
   const req = await one('SELECT * FROM participant_requests WHERE id = ? AND event_id = ?', [requestId, event.id]);
   if (!req) throw notFound('Demande introuvable.');
@@ -277,11 +272,9 @@ export async function decideSingleRequest(event, requestId, user, { decision, no
   return { id: req.id, status: decision };
 }
 
-/** Solution haute volumétrie : création d'un lot groupé transmis au Doyen (N2) puis Directeur/Rectorat (N3) */
 export async function createAndSubmitBatch(event, user, data, ip = null) {
   let selected = [];
   if (data.auto_select_ai) {
-    // Assure que les demandes en attente sont d'abord scorées si pas encore triées
     await runAiTriage(event, user, { applyDirect: false }, ip);
     const poolRows = await query(
       `SELECT * FROM participant_requests
@@ -375,7 +368,6 @@ export async function createAndSubmitBatch(event, user, data, ip = null) {
   };
 }
 
-/** Approbation groupée par le Doyen (N2) puis par le Directeur / Rectorat (N3) */
 export async function validateRequestBatch(event, batchId, user, access, data, ip = null) {
   const level = access.batchValidateN2 ? 'N2' : access.batchValidateN3 ? 'N3' : null;
   if (!level) throw forbidden("Seuls le Doyen (N2) et le Directeur/Rectorat (N3) peuvent valider un lot de demandes.");
@@ -464,7 +456,6 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
       }
       finalItems = kept;
     } else {
-      // Approbation finale N3 : exécution transactionnelle en masse !
       const budgetCode = data.budget_code || event.budget_code;
       await exec(
         `UPDATE request_batches
@@ -485,7 +476,6 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
         );
       }
 
-      // Répercussion automatique sur les inscriptions liées pour exonérations approuvées
       for (const req of kept) {
         if (req.request_type === 'fee_waiver' && req.registration_id) {
           const reg = await one('SELECT * FROM registrations WHERE id = ? FOR UPDATE', [req.registration_id], conn);
@@ -525,12 +515,10 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
     }, conn);
   });
 
-  // Génération des reçus/badges après commit si exonération totale validée
   for (const regId of regsToIssueDocs) {
-    try { await issuePaymentDocuments(regId); } catch { /* best effort */ }
+    try { await issuePaymentDocuments(regId); } catch (e) { void e; }
   }
 
-  // Notifications
   if (level === 'N2' && data.decision === 'approved') {
     const rectors = await query("SELECT id FROM users WHERE role = 'N3' AND is_active = 1");
     for (const r of rectors) {
@@ -563,7 +551,6 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
   return { level, decision: data.decision, processed: finalItems.length };
 }
 
-/** Demandes déposées par un participant (session ou registration token) */
 export async function listRegistrationRequests(regId) {
   return query(
     `SELECT id, request_type, subject, details, requested_amount, requires_dean_director,
@@ -573,7 +560,6 @@ export async function listRegistrationRequests(regId) {
   );
 }
 
-/** Tous les lots en attente de signature N2/N3 sur les événements visibles (pour tableau de bord) */
 export async function pendingBatchesForValidator(user) {
   if (!['N2', 'N3'].includes(user.role)) return [];
   if (user.role === 'N3') {

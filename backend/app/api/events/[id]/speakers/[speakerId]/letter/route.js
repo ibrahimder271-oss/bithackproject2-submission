@@ -4,7 +4,6 @@ import { requireEventAccess } from '@/lib/rbac';
 import { issueSpeakerInvitationLetter } from '@/lib/postevent';
 import { signedUrl } from '@/lib/storage';
 
-/** PR-05 (Bonus) — Lettre d'invitation officielle PDF pour visa (avec cachet du Recteur) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id, speakerId } = await ctx.params;

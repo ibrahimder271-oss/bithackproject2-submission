@@ -4,11 +4,6 @@ import { canDecide, eventAccess, loadEvent } from '@/lib/rbac';
 import { one } from '@/lib/db';
 import { signedUrl } from '@/lib/storage';
 
-/**
- * URL signée et temporaire d'une version du PDF.
- * Auteur et président/organisateur : original. Les évaluateurs passent par /api/reviews/:id
- * qui ne fournit que la copie anonymisée.
- */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

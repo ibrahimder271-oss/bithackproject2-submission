@@ -8,7 +8,6 @@ import { loadEvent } from '@/lib/rbac';
 import { CATEGORY_LABELS, DOC_LABELS } from '@/lib/labels';
 import { listRegistrationRequests } from '@/lib/requests';
 
-/** Espace du participant (sans compte), authentifié par X-Registration-Token */
 export const GET = route(async (request) => {
   const reg = await requireRegistrationByToken(request);
   const event = await loadEvent(reg.event_id);

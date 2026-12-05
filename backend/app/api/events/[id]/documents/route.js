@@ -5,7 +5,6 @@ import { query } from '@/lib/db';
 import { signedUrl } from '@/lib/storage';
 import { DOC_LABELS } from '@/lib/labels';
 
-/** Documents de niveau événement + attestations personnelles liées */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

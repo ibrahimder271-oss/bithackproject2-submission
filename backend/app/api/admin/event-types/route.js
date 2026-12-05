@@ -4,7 +4,6 @@ import { eventTypesUpdateSchema } from '@/lib/validation';
 import { exec, query } from '@/lib/db';
 import { audit } from '@/lib/audit';
 
-/** RG-02 / RG-14 — Référentiel des types d'événements et délais minimaux (géré par le Rectorat N3) */
 export const GET = route(async () => {
   await requireUser();
   const types = await query('SELECT code, label_fr, label_en, label_ar, scope, min_lead_days, is_active FROM event_types ORDER BY position, code');

@@ -2,10 +2,6 @@ import { route, json, readJson, badRequest, clientIp } from '@/lib/http';
 import { gatewayAttempt, gatewayConfirm } from '@/lib/registrations';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/**
- * MOCK de la passerelle de paiement. GET : écran de paiement ; POST : issue choisie
- * (success | failure | timeout). Aucune donnée de carte n'est transmise au serveur.
- */
 export const GET = route(async (request, ctx) => {
   const { ref } = await ctx.params;
   const a = await gatewayAttempt(ref);

@@ -1,22 +1,6 @@
 import { one, query } from './db.js';
 import { forbidden, notFound } from './errors.js';
 
-/**
- * Matrice RBAC (extrait CDC v6) appliquée côté serveur.
- *
- *  Module                         A1 A2 A3 N1 N2 N3 N4
- *  Création / gestion événements  ✗  ✓  ◎  ✓  ✓  ✓  ✓
- *  Validation des événements      ✗  ✗  ✗  ✓  ✓  ✓  ✓
- *  Inscriptions et paiements      ✓  ✓  ✓  ◎  ◎  ◎  ◎
- *
- *  - A2 (enseignant), N1 (chef de département) et N4 (directeur de labo) créent et gèrent.
- *  - N1/N4 : 1er niveau de validation des événements de son département / laboratoire.
- *  - N2 : lecture + validation (finale pour événements locaux, intermédiaire pour nat/intl) de sa faculté.
- *  - N3 : lecture + validation finale des événements nationaux/internationaux + gestion types/délais.
- *  - A3 : lecture seule (logistique) des événements validés + liste des inscrits + pointage.
- *  - Comités scientifique & d'organisation : droits PAR événement.
- */
-
 export const ROLE_LABELS = {
   A1: 'Étudiant',
   A2: 'Enseignant / organisateur',
@@ -34,7 +18,6 @@ export function canCreateEvent(user) {
   return EVENT_CREATOR_ROLES.includes(user.role);
 }
 
-/** Détermine le circuit de validation selon la portée (RG-02) et l'entité organisatrice */
 export function validationCircuit(scope, entityType) {
   if (entityType === 'university') return ['N3'];
   if (entityType === 'faculty') return scope === 'local' ? ['N2'] : ['N2', 'N3'];
@@ -60,7 +43,6 @@ async function userEntity(user) {
   return one('SELECT id, type, faculty_id, department_id FROM entities WHERE id = ?', [user.entity_id]);
 }
 
-/** Calcule tous les droits d'un utilisateur sur un événement */
 export async function eventAccess(user, event) {
   const access = {
     read: false, manage: false, managePrimary: false,
@@ -156,7 +138,6 @@ export async function eventAccess(user, event) {
   return access;
 }
 
-/** Charge l'événement et vérifie un droit ; 404 si l'utilisateur ne peut même pas le lire */
 export async function requireEventAccess(user, eventId, right = 'read') {
   const event = await loadEvent(eventId);
   if (!event) throw notFound('Événement introuvable.');
@@ -167,12 +148,10 @@ export async function requireEventAccess(user, eventId, right = 'read') {
   return { event, access };
 }
 
-/** Peut prendre les décisions finales sur les soumissions : président du comité ou gestionnaire */
 export function canDecide(access) {
   return access.chair || access.manage;
 }
 
-/** Liste des événements visibles par l'utilisateur, selon son rôle (agenda interne consolidé EV-04) */
 export async function visibleEvents(user) {
   const ue = await userEntity(user);
   const base = `SELECT e.id, e.slug, e.type, e.scope, e.format, e.title, e.status, e.start_date, e.end_date, e.location,
@@ -204,7 +183,6 @@ export async function visibleEvents(user) {
 
   const rows = await query(`${base} WHERE (${where.join(') OR (')}) ORDER BY e.updated_at DESC`, params);
 
-  // Signalement RG-15 dans l'agenda interne : chevauchement national/international sur une même faculté
   const natInt = rows.filter((r) => ['national', 'international'].includes(r.scope) && r.start_date && r.end_date && !['returned', 'cancelled'].includes(r.status));
   return rows.map((r) => {
     const overlap = ['national', 'international'].includes(r.scope) && r.start_date && r.end_date

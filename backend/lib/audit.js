@@ -1,9 +1,5 @@
 import { exec, query } from './db.js';
 
-/**
- * Journal horodaté (à la milliseconde, UTC) de toutes les actions sensibles :
- * validations N2/N3, décisions, assignations, paiements, pointages, documents.
- */
 export async function audit({ eventId = null, actorId = null, action, targetType, targetId = null, details = null, ip = null }, conn = null) {
   const ts = new Date().toISOString().slice(0, 23).replace('T', ' ');
   const text = details == null ? null : (typeof details === 'string' ? details : JSON.stringify(details)).slice(0, 1000);

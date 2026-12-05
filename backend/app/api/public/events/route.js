@@ -2,7 +2,6 @@ import { route, json } from '@/lib/http';
 import { publicEventList, cfpState } from '@/lib/events';
 import { query } from '@/lib/db';
 
-/** Liste publique des événements validés + facultés pour l'agenda consolidé (EV-04) */
 export const GET = route(async () => {
   const [list, faculties] = await Promise.all([
     publicEventList(),

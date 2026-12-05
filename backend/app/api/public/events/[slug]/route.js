@@ -3,10 +3,6 @@ import { publicEvent, cfpState } from '@/lib/events';
 import { accommodationOffers, eventOpenForRegistration } from '@/lib/registrations';
 import { one } from '@/lib/db';
 
-/**
- * EV-07 — Page publique générée à partir des données ; publiée après validation finale.
- * Réponse mise en cache (serveur 30 s + Cache-Control).
- */
 export const GET = route(async (request, ctx) => {
   const { slug } = await ctx.params;
   if (!/^[a-z0-9-]{3,120}$/.test(slug)) throw badRequest('Identifiant invalide.');

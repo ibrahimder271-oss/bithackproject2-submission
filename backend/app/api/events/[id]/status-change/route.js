@@ -4,7 +4,6 @@ import { requireEventAccess } from '@/lib/rbac';
 import { eventStatusChangeSchema } from '@/lib/validation';
 import { changeEventStatus } from '@/lib/events';
 
-/** EV-10 (Bonus) — Annuler ou reporter une manifestation avec notification unique */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

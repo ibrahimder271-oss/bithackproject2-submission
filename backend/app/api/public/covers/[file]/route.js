@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { route, notFound } from '@/lib/http';
 import { readCoverFile } from '@/lib/storage';
 
-/** Lecture publique des images de couverture téléversées (vérifiées par UUID + magic bytes) */
 export const GET = route(async (_request, ctx) => {
   const { file } = await ctx.params;
   let data;

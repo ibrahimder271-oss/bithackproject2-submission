@@ -5,7 +5,6 @@ import { requireEventAccess } from '@/lib/rbac';
 import { runAiTriage } from '@/lib/requests';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** Tri IA et traitement direct par l'organisateur ou un collaborateur habilité */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

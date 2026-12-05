@@ -8,7 +8,6 @@ export const GET = route(async (request, ctx) => {
   return json(await reviewDetail(user, intParam(id)));
 });
 
-/** CO-05 — Notation pondérée ; la note globale est calculée par le serveur */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

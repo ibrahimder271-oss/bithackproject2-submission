@@ -4,7 +4,6 @@ import { addVersion } from '@/lib/submissions';
 import { config } from '@/lib/config';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** CO-08 (version révisée) et PO-01 (version finale) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

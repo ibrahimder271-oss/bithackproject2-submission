@@ -5,7 +5,6 @@ import { awardSchema } from '@/lib/validation';
 import { one } from '@/lib/db';
 import { setSubmissionAward } from '@/lib/postevent';
 
-/** Bonus M6 — Attribution Prix de la meilleure communication / du meilleur poster + certificat Recteur */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

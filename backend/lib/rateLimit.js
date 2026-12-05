@@ -1,10 +1,5 @@
 import { HttpError } from './errors.js';
 
-/**
- * Limiteur de débit à fenêtre glissante, en mémoire du processus Node.
- * Suffisant pour une instance unique (démo / petit déploiement). Pour plusieurs
- * instances, remplacer le Map par Redis (même interface).
- */
 const buckets = globalThis.__r6RateBuckets || (globalThis.__r6RateBuckets = new Map());
 
 function sweep(now) {
@@ -14,7 +9,6 @@ function sweep(now) {
   }
 }
 
-/** Renvoie { ok, retryAfter } et enregistre le hit si autorisé */
 export function hit(key, limit, windowMs) {
   const now = Date.now();
   sweep(now);
@@ -28,7 +22,6 @@ export function hit(key, limit, windowMs) {
   return { ok: true, retryAfter: 0 };
 }
 
-/** Lève une 429 si l'une des règles est dépassée. rules = [{ key, limit, windowMs }] */
 export function enforce(rules) {
   for (const r of rules) {
     const res = hit(r.key, r.limit, r.windowMs);
@@ -40,7 +33,6 @@ export function enforce(rules) {
   }
 }
 
-/** Vérifie sans enregistrer (pour ne compter que les échecs, ex. connexion) */
 export function check(rules) {
   const now = Date.now();
   for (const r of rules) {
@@ -52,7 +44,6 @@ export function check(rules) {
   }
 }
 
-/** Enregistre un échec pour chaque règle */
 export function record(rules) {
   const now = Date.now();
   for (const r of rules) {

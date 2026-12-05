@@ -1,7 +1,3 @@
-/**
- * Profils académiques et CV scientifiques authentiques (UBMA Annaba - Campus Sidi Amar et universités partenaires)
- * pour la démonstration du comité scientifique CNIA'2027 & JECS'2026.
- */
 export const COMMITTEE_PROFILES = {
   organisateur: {
     academic_title: "Professeure des Universités (Pr.) · Cheffe d'équipe BIANDSI",

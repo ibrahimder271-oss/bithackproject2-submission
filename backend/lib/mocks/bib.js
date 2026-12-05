@@ -1,10 +1,6 @@
 import { exec, nowSql, one } from '../db.js';
 import { randomCode } from '../tokens.js';
 
-/**
- * MOCK du système BIB (bibliothèque universitaire) — PO-02.
- * Archive les actes et renvoie une référence bibliographique (cote + notice).
- */
 export async function archive({ title, year, editors, papers, isbnPrefix = '978-9931' }) {
   const reference = `BIB-UBMA-${year}-${randomCode(6)}`;
   const isbn = `${isbnPrefix}-${String(Math.floor(Math.random() * 90000) + 10000)}-${Math.floor(Math.random() * 9)}`;

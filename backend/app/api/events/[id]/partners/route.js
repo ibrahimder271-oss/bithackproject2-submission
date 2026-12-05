@@ -6,7 +6,6 @@ import { exec, query } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { invalidatePublic } from '@/lib/cache';
 
-/** Co-organisateurs et sponsors (Bonus M1/M7) */
 export const GET = route(async (_request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

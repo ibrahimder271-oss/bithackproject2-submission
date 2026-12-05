@@ -5,7 +5,7 @@ import { createSessionToken, setSessionCookie, verifyPassword } from '@/lib/auth
 import { check, enforce, record, MIN } from '@/lib/rateLimit';
 import { audit } from '@/lib/audit';
 
-const LOCK_AFTER = 5;          // échecs consécutifs avant verrouillage
+const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
 
 export const POST = route(async (request) => {
@@ -13,7 +13,6 @@ export const POST = route(async (request) => {
   const body = await readJson(request, 4096);
   const { email, password } = loginSchema.parse(body);
 
-  // Anti brute force : seuls les ÉCHECS sont comptés, par IP et par compte ; plafond global de requêtes
   const failureRules = [
     { key: `login:ip:${ip}`, limit: 10, windowMs: 15 * MIN },
     { key: `login:acct:${email}`, limit: 5, windowMs: 15 * MIN },

@@ -3,10 +3,6 @@ import { route, intParam, forbidden, notFound, badRequest } from '@/lib/http';
 import { one } from '@/lib/db';
 import { readStored, verifySignedUrl } from '@/lib/storage';
 
-/**
- * Téléchargement d'un PDF par URL SIGNÉE ET TEMPORAIRE (HMAC + expiration).
- * kind = sub (fichier de soumission ; variante orig | anon) ou doc (document généré).
- */
 export const GET = route(async (request, ctx) => {
   const { kind, id } = await ctx.params;
   if (!['sub', 'doc'].includes(kind)) throw notFound();

@@ -2,7 +2,6 @@ import { route, json, badRequest } from '@/lib/http';
 import { requireMockKey } from '@/lib/mockAuth';
 import { checkAvailability } from '@/lib/mocks/r13';
 
-/** MOCK R13 — Disponibilité : ?room=&start=YYYY-MM-DD&end=YYYY-MM-DD */
 export const GET = route(async (request) => {
   requireMockKey(request);
   const sp = request.nextUrl.searchParams;

@@ -5,7 +5,6 @@ import { createSessionToken, hashPassword, setSessionCookie } from '@/lib/auth';
 import { enforce, MIN } from '@/lib/rateLimit';
 import { audit } from '@/lib/audit';
 
-/** Création de compte EXTERNE (auteurs / participants sans compte universitaire) */
 export const POST = route(async (request) => {
   const ip = clientIp(request);
   enforce([

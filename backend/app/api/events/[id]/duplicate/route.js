@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { requireEventAccess } from '@/lib/rbac';
 import { duplicateEvent } from '@/lib/events';
 
-/** EV-09 (Bonus) — Édition récurrente : dupliquer une manifestation en nouveau brouillon */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

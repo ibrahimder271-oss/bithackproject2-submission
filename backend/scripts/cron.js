@@ -1,9 +1,3 @@
-/**
- * Planificateur local : appelle POST /api/cron/run toutes les 5 minutes
- * (assignation à la clôture de l'appel, relances automatiques, expiration des paiements).
- * En production, préférez une tâche cron système / systemd timer appelant la même URL.
- *   npm run cron
- */
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

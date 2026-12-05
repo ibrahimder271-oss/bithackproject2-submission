@@ -1,13 +1,5 @@
 import { z } from 'zod';
 
-/**
- * Schémas de validation serveur (zod). Toute entrée est validée ET nettoyée ici :
- *  - suppression des caractères de contrôle et des balises HTML (texte brut uniquement) ;
- *  - bornes de longueur, formats (e-mail, dates), énumérations strictes ;
- *  - objets « strict » : toute clé inattendue est rejetée.
- * L'échappement à l'affichage est fait côté client (textContent) et dans les PDF/e-mails.
- */
-
 const CONTROL_CHARS = new RegExp(
   `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}]`,
   'g',
@@ -23,7 +15,6 @@ export function countWords(value) {
   return s ? s.split(/\s+/).length : 0;
 }
 
-/** Texte nettoyé, longueur bornée */
 export const text = (min, max, label = 'Ce champ') =>
   z.string({ error: `${label} est obligatoire.` })
     .transform(cleanText)
@@ -31,7 +22,6 @@ export const text = (min, max, label = 'Ce champ') =>
       .min(min, min > 0 ? `${label} doit contenir au moins ${min} caractère(s).` : undefined)
       .max(max, `${label} ne doit pas dépasser ${max} caractères.`));
 
-/** Texte facultatif : '' → null ; null accepté ; clé absente acceptée */
 export const optText = (max, label = 'Ce champ') =>
   z.string()
     .transform(cleanText)
@@ -55,7 +45,6 @@ export const password = z.string()
 export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (AAAA-MM-JJ).')
   .refine((s) => !Number.isNaN(Date.parse(s + 'T00:00:00Z')), 'Date invalide.');
 
-/** Date-heure ISO 8601 (avec fuseau) → 'YYYY-MM-DD HH:MM:SS' UTC */
 export const isoDateTime = z.string().max(40)
   .refine((s) => !Number.isNaN(Date.parse(s)), 'Date et heure invalides.')
   .transform((s) => new Date(s).toISOString().slice(0, 19).replace('T', ' '));
@@ -100,7 +89,6 @@ export const DEFAULT_MIN_LEAD_DAYS = {
   autre: 15,
 };
 
-// ---------------- Authentification ----------------
 export const loginSchema = z.strictObject({
   email,
   password: z.string().min(1, 'Mot de passe obligatoire.').max(128),
@@ -119,7 +107,6 @@ export const acceptInviteSchema = z.strictObject({
   password,
 });
 
-// ---------------- Événements (EV-01) ----------------
 const themeInput = z.strictObject({
   id: id.optional(),
   title: text(2, 200, 'Le thème'),
@@ -141,7 +128,6 @@ const budgetItemInput = z.strictObject({
   amount: money,
 });
 
-/** Brouillon : tout est optionnel sauf le type et le titre (sauvegarde automatique) */
 export const eventDraftSchema = z.strictObject({
   type: z.enum(ALL_EVENT_TYPES, { error: "Type d'événement invalide." }),
   custom_type: optText(150, 'Le type personnalisé'),
@@ -187,7 +173,6 @@ export const eventDraftSchema = z.strictObject({
   accommodation: z.array(accommodationInput).max(5).optional(),
 });
 
-/** Vérifie uniquement la cohérence chronologique des dates (utilisable à la création et lors des modifications) */
 export function checkEventDatesOrder(ev) {
   const errors = [];
   if (ev.start_date && ev.end_date && ev.end_date < ev.start_date) {
@@ -205,7 +190,6 @@ export function checkEventDatesOrder(ev) {
   return errors;
 }
 
-/** Règles complètes vérifiées à la soumission pour validation (W1 étape 1, RG-14) */
 export function checkEventComplete(ev, { themes, fees, criteria }, { minLeadDays = null } = {}) {
   const errors = [];
   const need = (cond, field, message) => { if (!cond) errors.push({ field, message }); };
@@ -239,7 +223,6 @@ export function checkEventComplete(ev, { themes, fees, criteria }, { minLeadDays
   return errors;
 }
 
-// ---------------- Validation N1/N4, N2, N3 (EV-03) ----------------
 export const validationSchema = z.strictObject({
   decision: z.enum(['approved', 'rejected']),
   opinion: text(10, 3000, "L'avis motivé"),
@@ -252,7 +235,6 @@ export const validationSchema = z.strictObject({
     .optional(),
 });
 
-// ---------------- Référentiel des types & délais (N3) ----------------
 export const eventTypesUpdateSchema = z.strictObject({
   types: z.array(z.strictObject({
     code: z.enum(ALL_EVENT_TYPES),
@@ -261,7 +243,6 @@ export const eventTypesUpdateSchema = z.strictObject({
   })).min(1).max(20),
 });
 
-// ---------------- Comités (EV-05, EV-06, RG-17) ----------------
 export const committeeSchema = z.strictObject({
   email,
   full_name: text(3, 150, 'Le nom'),
@@ -275,7 +256,6 @@ export const committeeSchema = z.strictObject({
   { message: 'Rôle incompatible avec le comité sélectionné.' },
 );
 
-// ---------------- Soumissions (CO-02) ----------------
 export const authorInput = z.strictObject({
   full_name: text(3, 150, "Le nom de l'auteur"),
   email,
@@ -293,7 +273,6 @@ export const submissionSchema = z.strictObject({
   authors: z.array(authorInput).min(1, 'Au moins un auteur.').max(15, '15 auteurs maximum.'),
 });
 
-// ---------------- Évaluation (CO-04, CO-06, CO-07) ----------------
 export const reviewSchema = z.strictObject({
   scores: z.array(z.strictObject({
     criterion_id: id,
@@ -314,7 +293,6 @@ export const decisionSchema = z.strictObject({
   comment: optText(3000),
 });
 
-// ---------------- Inscriptions (IN-01, IN-02, IN-06, RG-12) ----------------
 export const registrationSchema = z.strictObject({
   category: z.enum(CATEGORIES, { error: 'Catégorie invalide.' }),
   attendance_mode: z.enum(['presential', 'online']).optional().default('presential'),
@@ -343,7 +321,6 @@ export const accommodationBookingSchema = z.strictObject({
   nights: z.coerce.number().int().min(1).max(14),
 });
 
-// ---------------- Programme & Conférenciers invités (PR-01, PR-02) ----------------
 const timeStr = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure invalide (HH:MM).');
 const visioUrl = z.string().trim().max(500)
   .refine((v) => !v || /^https?:\/\//i.test(v), 'Lien de visioconférence invalide (http:// ou https://).')
@@ -444,7 +421,6 @@ export const collaborationReviewSchema = z.strictObject({
   create_event_draft: z.boolean().optional().default(false),
 });
 
-// ---------------- Collaborateurs d'événement ----------------
 export const COLLAB_ROLES = ['co_organizer', 'request_coordinator', 'logistics_coordinator', 'scientific_secretary'];
 export const collaboratorSchema = z.strictObject({
   email,
@@ -455,7 +431,6 @@ export const collaboratorSchema = z.strictObject({
   can_logistics: z.boolean().optional(),
 });
 
-// ---------------- Demandes participants, IA & Lots N2/N3 ----------------
 export const REQUEST_TYPES = ['fee_waiver', 'accommodation_grant', 'travel_grant', 'quota_extension', 'certificate_rectification'];
 
 export const participantRequestSchema = z.strictObject({
@@ -500,7 +475,6 @@ export const batchValidateSchema = z.strictObject({
   exclude_request_ids: z.array(id).max(500).optional().default([]),
 });
 
-/** Normalise un nom d'établissement pour la détection de conflits d'intérêt */
 export function normalizeInstitution(s) {
   return String(s || '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')

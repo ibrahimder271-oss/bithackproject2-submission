@@ -14,7 +14,6 @@ function csvCell(v) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-/** IN-06 / RG-17 — Liste des inscrits (complète pour organisateur, trésorier et logistique ; lecture ◎ pour N1–N4) + export CSV */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

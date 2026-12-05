@@ -1,9 +1,6 @@
 import { exec, nowSql, one } from '../db.js';
 import { randomCode } from '../tokens.js';
 
-/**
- * MOCK de la plateforme ASJP / CERIST — PO-03 : indexation des actes et attribution de DOI.
- */
 export async function index({ volumeTitle, year, papers }) {
   const prefix = '10.48xxx/asjp';
   const volumeDoi = `${prefix}.${year}.${randomCode(6).toLowerCase()}`;

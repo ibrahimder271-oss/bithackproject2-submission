@@ -10,7 +10,6 @@ import { invalidatePublic } from '@/lib/cache';
 import { enforce, MIN } from '@/lib/rateLimit';
 import { COMMITTEE_ROLE_LABELS } from '@/lib/labels';
 
-/** EV-05 / EV-06 — Ajout d'un membre (comité scientifique ou d'organisation, interne ou externe) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

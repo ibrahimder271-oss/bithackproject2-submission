@@ -1,12 +1,3 @@
-/**
- * Initialise la base : exécute db/schema.sql puis crée le compte applicatif restreint
- * (db/create-app-user.sql) avec le mot de passe DB_PASSWORD du .env.
- *
- * Les identifiants ADMIN ne sont JAMAIS stockés dans .env : passez-les le temps de la commande.
- *   Linux/macOS : DB_ADMIN_USER=root DB_ADMIN_PASSWORD='***' npm run db:init
- *   PowerShell  : $env:DB_ADMIN_PASSWORD='***'; npm run db:init
- * Sans DB_ADMIN_PASSWORD, le mot de passe est demandé de façon interactive.
- */
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
 import { readFile } from 'node:fs/promises';
@@ -59,10 +50,8 @@ async function main() {
     const userSql = await readFile(path.join(root, 'db', 'create-app-user.sql'), 'utf8');
     for (const stmt of splitSql(userSql)) {
       const count = (stmt.match(/'__APP_DB_PASSWORD__'/g) || []).length;
-      // Mot de passe passé en paramètre (échappé par le client), jamais concaténé
       await conn.query(stmt.replace(/'__APP_DB_PASSWORD__'/g, '?'), Array(count).fill(appPassword));
     }
-    // MySQL dans Docker : les connexions arrivent du réseau du conteneur (ex. 172.%), pas de localhost
     const extraHost = process.env.DB_APP_HOST;
     if (extraHost) {
       if (!/^[0-9.%]{1,20}$/.test(extraHost)) throw new Error('DB_APP_HOST invalide (ex. : 172.%)');

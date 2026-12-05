@@ -12,7 +12,6 @@ import { accommodationOffers } from './registrations.js';
 import { listCollaborators } from './collaborators.js';
 import { EVENT_TYPE_LABELS, formatMoney } from './labels.js';
 
-// Champs modifiables par l'organisateur même après validation (hors type/entité/budget alloué/code budgétaire)
 const EDITABLE_POST_VAL = [
   'custom_type', 'is_competition', 'competition_prizes', 'competition_rules', 'partner_universities',
   'title', 'title_en', 'cover_image', 'description', 'description_en', 'objectives',
@@ -48,7 +47,6 @@ async function eventChildren(eventId, conn = null) {
   return { themes, fees, criteria };
 }
 
-/** Contrôles RG-03 (calendrier universitaire) et RG-15 (chevauchement faculté) */
 export async function checkEventWarnings(ev) {
   if (!ev?.start_date || !ev?.end_date) return { calendar: [], overlaps: [] };
   const [calendar, overlaps] = await Promise.all([
@@ -72,7 +70,6 @@ export async function checkEventWarnings(ev) {
   return { calendar, overlaps };
 }
 
-/** EV-01 — Création / sauvegarde du brouillon (sauvegarde automatique côté client) */
 export async function saveEvent(user, eventId, data, access, ip) {
   let event = null;
   if (eventId) {
@@ -295,7 +292,6 @@ async function validatorsForLevel(level, event) {
   return query("SELECT id FROM users WHERE role = 'N3' AND is_active = 1");
 }
 
-/** W1 étape 1 — Soumission de la proposition (contrôle RG-14 et routage selon RG-02) */
 export async function submitEvent(user, event, ip) {
   if (!['draft', 'returned'].includes(event.status)) throw conflict('Cette proposition a déjà été soumise.');
   const children = await eventChildren(event.id);
@@ -342,7 +338,6 @@ export async function submitEvent(user, event, ip) {
   return { status: initialStatus, submitted_at: now, circuit, warnings };
 }
 
-/** EV-03 / W1 — Validation selon la portée (N1/N4 → N2 [→ N3]) */
 export async function validateEvent(user, event, access, data, ip) {
   const level = access.validateN1 ? (user.role === 'N4' ? 'N4' : 'N1') : access.validateN2 ? 'N2' : access.validateN3 ? 'N3' : null;
   if (!level) throw forbidden("Vous n'êtes pas habilité à valider cette proposition à ce stade.");
@@ -424,7 +419,6 @@ export async function validateEvent(user, event, access, data, ip) {
   return { level, decision: data.decision, final: isFinal };
 }
 
-/** Détail complet pour l'espace privé (filtré selon les droits) */
 export async function eventDetail(event, access, user) {
   const children = await eventChildren(event.id);
   const [validations, committee, collaborators, rooms, counts, accommodation, speakers, partners, surveyAgg, warnings] = await Promise.all([
@@ -487,8 +481,6 @@ export async function eventDetail(event, access, user) {
     access,
   };
 }
-
-// ---------------- Page publique (EV-07, PR-04) ----------------
 
 export async function publicEvent(slug) {
   return cached(`public:event:${slug}`, 30000, async () => {
@@ -593,7 +585,6 @@ function overlaps(aStart, aEnd, bStart, bEnd) {
   return aStart < bEnd && bStart < aEnd;
 }
 
-/** PR-01 / RG-04 / PR-04 — Programme avec contrôle des conflits de salle et de présentateur */
 export async function saveProgram(event, sessions, user, ip) {
   const accepted = await query(`SELECT id, submitter_id FROM submissions WHERE event_id = ? AND status = 'accepted'`, [event.id]);
   const acceptedMap = new Map(accepted.map((a) => [a.id, a]));
@@ -630,7 +621,6 @@ export async function saveProgram(event, sessions, user, ip) {
     }
   }
 
-  // PR-01 : un auteur/présentateur ne présente pas dans deux sessions/interventions simultanées
   const allItems = [];
   for (const s of sessions) {
     for (const it of s.items) allItems.push({ day: s.day, presenter: normKey(it.presenter_name), rawName: it.presenter_name, start: it.start_time, end: it.end_time });
@@ -662,7 +652,6 @@ export async function saveProgram(event, sessions, user, ip) {
     await audit({ eventId: event.id, actorId: user.id, action: 'event.program_updated', targetType: 'event', targetId: event.id, details: { sessions: sessions.length }, ip }, conn);
   });
 
-  // PR-04 : notifier les auteurs des communications programmées
   const notifiedUsers = new Set();
   for (const subId of seenSubs) {
     const uid = acceptedMap.get(subId)?.submitter_id;
@@ -704,7 +693,6 @@ export async function programForEditor(eventId) {
   };
 }
 
-/** Statistiques (IN-06, PO-04, TB-01) */
 export async function eventStats(eventId) {
   const byCategory = await query(
     `SELECT category, COUNT(*) AS total, SUM(status = 'paid') AS paid, SUM(present = 1) AS present,
@@ -790,7 +778,6 @@ export async function eventStats(eventId) {
   };
 }
 
-/** EV-09 (Bonus) — Édition récurrente : duplique comités, thèmes, tarifs, critères en brouillon pour repasser la validation */
 export async function duplicateEvent(event, user, ip = null) {
   const newTitle = `${event.title} (Nouvelle édition)`;
   const newId = await tx(async (conn) => {
@@ -830,7 +817,6 @@ export async function duplicateEvent(event, user, ip = null) {
   return { id: newId };
 }
 
-/** EV-10 (Bonus) — Annulation ou report avec notification unique de tous les inscrits, auteurs et évaluateurs */
 export async function changeEventStatus(event, user, data, ip = null) {
   if (['closed', 'cancelled'].includes(event.status)) throw conflict('Cet événement ne peut plus être annulé ni reporté.');
   const newStatus = data.action === 'cancel' ? 'cancelled' : 'postponed';
@@ -846,7 +832,6 @@ export async function changeEventStatus(event, user, data, ip = null) {
   }
   await audit({ eventId: event.id, actorId: user.id, action: `event.${newStatus}`, targetType: 'event', targetId: event.id, details: { reason: data.reason }, ip });
 
-  // Notification unique par personne (inscrits, auteurs, comités)
   const [regs, subs, com] = await Promise.all([
     query(`SELECT user_id, LOWER(email) AS email FROM registrations WHERE event_id = ? AND status <> 'cancelled'`, [event.id]),
     query(`SELECT s.submitter_id AS user_id, LOWER(u.email) AS email FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.event_id = ?`, [event.id]),
@@ -878,7 +863,6 @@ export async function changeEventStatus(event, user, data, ip = null) {
   return { status: newStatus, notified: recipients.length };
 }
 
-/** M7 (TB-02 & TB-03) — Tableaux de bord consolidés Faculté (N2) et Rectorat (N3) */
 export async function consolidatedDashboard(user) {
   if (!['N2', 'N3'].includes(user.role)) throw forbidden('Réservé aux comptes Faculté (N2) et Rectorat (N3).');
 

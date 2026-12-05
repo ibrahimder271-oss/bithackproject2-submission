@@ -6,7 +6,6 @@ import { createRegistration } from '@/lib/registrations';
 import { loadEvent } from '@/lib/rbac';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** IN-01 / RG-12 — Inscription en ligne avec consentement explicite */
 export const POST = route(async (request, ctx) => {
   const ip = clientIp(request);
   enforce([

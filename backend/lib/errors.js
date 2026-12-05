@@ -1,4 +1,3 @@
-/** Erreurs HTTP métier (sans dépendance à Next.js : utilisables par les scripts) */
 export class HttpError extends Error {
   constructor(status, message, details) {
     super(message);

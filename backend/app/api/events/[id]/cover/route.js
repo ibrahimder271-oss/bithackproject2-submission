@@ -6,7 +6,6 @@ import { exec } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { invalidatePublic } from '@/lib/cache';
 
-/** EV-01 / EV-07 — Téléverser une image de couverture pour la manifestation (PNG/JPG/WEBP, 3 Mo max) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

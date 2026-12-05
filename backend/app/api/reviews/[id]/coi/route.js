@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { coiSchema } from '@/lib/validation';
 import { declareCoi } from '@/lib/review';
 
-/** CO-04 / RG-06 — Déclaration de conflit d'intérêt par un évaluateur + réassignation automatique */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

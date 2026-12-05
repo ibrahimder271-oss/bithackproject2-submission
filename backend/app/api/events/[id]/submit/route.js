@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { requireEventAccess } from '@/lib/rbac';
 import { submitEvent } from '@/lib/events';
 
-/** W1 étape 1 — Soumission de la proposition pour validation N2 */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

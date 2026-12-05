@@ -11,11 +11,6 @@ function parseCv(raw) {
   }
 }
 
-/**
- * Page CV publique d'un membre du comité scientifique :
- * uniquement accessible si l'utilisateur siège dans le comité d'au moins un événement validé/clôturé.
- * Ne divulgue jamais e-mail privé, mot de passe, ni évaluations en double aveugle.
- */
 export const GET = route(async (request, ctx) => {
   const { id } = await ctx.params;
   const userId = intParam(id);

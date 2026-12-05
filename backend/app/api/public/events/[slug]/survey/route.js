@@ -4,7 +4,6 @@ import { exec, one, query } from '@/lib/db';
 import { registrationByToken } from '@/lib/registrations';
 import { invalidatePublic } from '@/lib/cache';
 
-/** Bonus M6 — Questionnaire de satisfaction post-événement */
 export const GET = route(async (_request, ctx) => {
   const { slug } = await ctx.params;
   const ev = await one(`SELECT id FROM events WHERE slug = ? AND status IN ('validated','closed')`, [String(slug).slice(0, 120)]);

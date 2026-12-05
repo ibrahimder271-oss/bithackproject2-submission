@@ -13,7 +13,6 @@ import { issueAllAttestations, eventIsOver } from './registrations.js';
 import { loadEvent } from './rbac.js';
 import { invalidatePublic } from './cache.js';
 
-/** Communications acceptées + dernier fichier (version finale si déposée) */
 async function acceptedPapers(eventId) {
   return query(
     `SELECT s.id, s.number, s.title, s.abstract, s.keywords, s.asjp_doi AS doi, f.stored_name, f.kind,
@@ -65,7 +64,6 @@ async function programSessionsData(eventId) {
   };
 }
 
-/** Clôture de l'événement (W4) : délivre les 5 types d'attestations (RG-11) */
 export async function closeEvent(event, user, { demo = false } = {}, ip = null) {
   if (event.status !== 'validated') throw conflict("Seul un événement validé peut être clôturé.");
   if (!eventIsOver(event) && !demo) throw conflict("L'événement n'est pas encore terminé.");
@@ -77,7 +75,6 @@ export async function closeEvent(event, user, { demo = false } = {}, ip = null) 
   return { status: 'closed', attestations_issued: issued };
 }
 
-/** Clôture automatique des événements / séminaires dont la date de fin est dépassée -> génération auto des attestations avec cachet du Recteur */
 export async function autoCloseEndedEvents() {
   const today = new Date().toISOString().slice(0, 10);
   const ended = await query(
@@ -101,7 +98,6 @@ export async function autoCloseEndedEvents() {
   return results;
 }
 
-/** PR-05 (Bonus) — Lettre d'invitation officielle PDF pour visa (Conférencier invité) */
 export async function issueSpeakerInvitationLetter(event, speakerId, user, ip = null) {
   const speaker = await one('SELECT * FROM invited_speakers WHERE id = ? AND event_id = ?', [speakerId, event.id]);
   if (!speaker) throw conflict('Conférencier introuvable.');
@@ -116,7 +112,6 @@ export async function issueSpeakerInvitationLetter(event, speakerId, user, ip = 
   return doc;
 }
 
-/** Bonus M6 — Attribution Prix meilleure communication / meilleur poster + certificat signé du Recteur */
 export async function setSubmissionAward(event, submissionId, award, user, ip = null) {
   const sub = await one('SELECT * FROM submissions WHERE id = ? AND event_id = ?', [submissionId, event.id]);
   if (!sub) throw conflict('Soumission introuvable.');
@@ -148,7 +143,6 @@ export async function setSubmissionAward(event, submissionId, award, user, ip = 
   return { award, document_id: doc?.id || null };
 }
 
-/** M6 (D-01, D-02, D-04) — Génération des éditions MVP : programme, livre des résumés, liste, feuille d'émargement */
 export async function generateEditions(event, kind, user, ip) {
   const { sessions, speakers } = await programSessionsData(event.id);
   if (kind === 'program_pdf') {
@@ -191,7 +185,6 @@ export async function generateEditions(event, kind, user, ip) {
   throw conflict('Type d’édition inconnu.');
 }
 
-/** D-05 — Livre d'actes */
 export async function generateProceedings(event, user, ip) {
   const papers = await acceptedPapers(event.id);
   if (!papers.length) throw conflict("Aucune communication acceptée : impossible de générer les actes.");
@@ -205,7 +198,6 @@ export async function generateProceedings(event, user, ip) {
   return { document_id: doc.id, papers: papers.length, missing_final_versions: missingFinal };
 }
 
-/** D-05 — Archivage BIB (API simulée) */
 export async function archiveToBib(event, user, ip) {
   if (!event.proceedings_doc_id) throw conflict("Générez d'abord le livre d'actes.");
   const papers = await acceptedPapers(event.id);
@@ -224,7 +216,6 @@ export async function archiveToBib(event, user, ip) {
   return res;
 }
 
-/** D-05 — Transmission à ASJP / CERIST pour indexation (API simulée) */
 export async function sendToAsjp(event, user, ip) {
   if (!event.proceedings_doc_id) throw conflict("Générez d'abord le livre d'actes.");
   const papers = await acceptedPapers(event.id);
@@ -240,7 +231,6 @@ export async function sendToAsjp(event, user, ip) {
   return res;
 }
 
-/** D-05 — Rapport final, envoyé à N2 et N3 */
 export async function generateFinalReport(event, user, ip) {
   const fresh = await loadEvent(event.id);
   const stats = await eventStats(event.id);

@@ -11,7 +11,6 @@ export const GET = route(async (request, ctx) => {
   return json(await eventDetail(event, access, user));
 });
 
-/** Sauvegarde (brouillon / auto-save) : gestionnaire de l'événement uniquement */
 export const PUT = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

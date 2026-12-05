@@ -14,7 +14,6 @@ export const GET = route(async () => {
 
 const schema = z.strictObject({ ids: z.array(z.coerce.number().int().positive()).max(200).optional(), all: z.boolean().optional() });
 
-/** Marquer comme lues (uniquement ses propres notifications) */
 export const POST = route(async (request) => {
   const user = await requireUser();
   const { ids, all } = schema.parse(await readJson(request, 8192));

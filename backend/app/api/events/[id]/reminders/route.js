@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { requireEventAccess } from '@/lib/rbac';
 import { remindLateReviewers } from '@/lib/review';
 
-/** CO-06 — Relance manuelle des évaluateurs en retard / proches de l'échéance */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

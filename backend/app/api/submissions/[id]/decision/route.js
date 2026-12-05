@@ -5,7 +5,6 @@ import { canDecide, eventAccess, loadEvent } from '@/lib/rbac';
 import { one } from '@/lib/db';
 import { decide } from '@/lib/review';
 
-/** CO-07 / RG-07 — Décision (accepté oral/poster, refusé, révision mineure) par le président */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

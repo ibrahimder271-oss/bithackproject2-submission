@@ -8,10 +8,6 @@ import { audit } from '@/lib/audit';
 import { config } from '@/lib/config';
 import { invalidatePublic } from '@/lib/cache';
 
-/**
- * GET — Prévisualisation des recommandations d'affectation (par domaine/spécialité, sans modifier la base).
- * L'organisateur / superviseur a le dernier mot avant validation.
- */
 export const GET = route(async (_request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
@@ -19,10 +15,6 @@ export const GET = route(async (_request, ctx) => {
   return json(await getAssignmentRecommendations(event.id));
 });
 
-/**
- * POST — Approbation et exécution finale de l'affectation par l'organisateur / superviseur.
- * Accepte { approved_assignments } (choix validés/ajustés par le superviseur) ou { close_now }.
- */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

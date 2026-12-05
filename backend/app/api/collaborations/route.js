@@ -2,7 +2,6 @@ import { route, json, forbidden } from '@/lib/http';
 import { requireUser } from '@/lib/auth';
 import { query } from '@/lib/db';
 
-/** Liste interne des propositions de collaborations inter-universitaires (Rectorat N3, Doyens N2, Organisateurs) */
 export const GET = route(async () => {
   const user = await requireUser();
   if (!['N3', 'N2', 'N1', 'N4', 'A2'].includes(user.role)) throw forbidden();

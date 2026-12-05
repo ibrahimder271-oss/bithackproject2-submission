@@ -12,7 +12,6 @@ const schema = z.strictObject({
   })).max(500),
 });
 
-/** MOCK ASJP / CERIST — Indexation et attribution de DOI */
 export const POST = route(async (request) => {
   requireMockKey(request);
   return json(await index(schema.parse(await readJson(request, 500000))), { status: 201 });

@@ -12,7 +12,7 @@ function mailer() {
       host: smtp.host,
       port: smtp.port,
       secure: smtp.port === 465,
-      ignoreTLS: smtp.port === 1025, // MailHog (test local) ne parle pas TLS
+      ignoreTLS: smtp.port === 1025,
       connectionTimeout: 4000,
       greetingTimeout: 4000,
       socketTimeout: 6000,
@@ -27,7 +27,6 @@ export function escapeHtml(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-/** Envoi d'e-mail best effort : une panne SMTP ne bloque jamais l'action métier */
 export async function sendEmail(to, subject, text, link, attachments = []) {
   const t = mailer();
   if (!t) return false;
@@ -45,10 +44,6 @@ export async function sendEmail(to, subject, text, link, attachments = []) {
   }
 }
 
-/**
- * Notification in-app (si userId) + e-mail.
- * L'e-mail est envoyé après la réponse (non bloquant) pour garder l'API rapide.
- */
 export async function notify({ userId = null, email, subject, body, link = null, attachments = [] }, conn = null) {
   const res = await exec(
     `INSERT INTO notifications (user_id, email, subject, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -59,7 +54,7 @@ export async function notify({ userId = null, email, subject, body, link = null,
   setImmediate(async () => {
     const sent = await sendEmail(email, subject, body, link, attachments);
     if (sent) {
-      try { await exec('UPDATE notifications SET email_sent = 1 WHERE id = ?', [id]); } catch { /* ignoré */ }
+      try { await exec('UPDATE notifications SET email_sent = 1 WHERE id = ?', [id]); } catch (e) { void e; }
     }
   });
   return id;

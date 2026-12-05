@@ -418,7 +418,6 @@ async function seedCnia2027({ e, u }) {
     [cniaId, u.belkacem.full_name, u.belkacem.email, u.belkacem.institution, 'Souveraineté des données et LLM francophones et arabes', 'presential', 25000, 15000],
   );
 
-  // 12 soumissions dont 3 acceptees (1 sans auteur inscrit RG-08) et 1 evaluation divergente
   const subSpecs = [
     ['CNIA-001', u.auteur1, 0, 'fr', 'oral', 'accepted', 'accepted', 'oral', 'Excellente contribution empirique.', 8.2, 1],
     ['CNIA-002', u.auteur2, 1, 'en', 'oral', 'accepted', 'accepted', 'oral', 'Accepté — inscription auteur attendue avant J-7 (RG-08).', 12.1, 0],
@@ -447,7 +446,6 @@ async function seedCnia2027({ e, u }) {
     subIds.push(sid);
   }
 
-  // Évaluations complètes pour CNIA-001 (accord) et CNIA-004 (divergence forte : 9.0 vs 3.5)
   await addReviewScore({
     subId: subIds[0], reviewerId: u.brahimi.id, criteriaIds: critIds,
     scores: [8.5, 8.0, 8.0], rec: 'accept',
@@ -473,7 +471,6 @@ async function seedCnia2027({ e, u }) {
     commentConf: 'Avis divergent (3.5/10) — nécessite arbitrage du président.',
   });
 
-  // Programme détaillé (2 sessions dont 1 hybride avec visio + 2 conférenciers + 1 comm)
   const s1 = await exec(
     'INSERT INTO program_sessions (event_id, title, session_type, day, start_time, end_time, room, visio_url, chair_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [cniaId, "Session d'ouverture & Conférences plénières", 'keynote', dateIn(75), '09:00', '12:00', 'AMPHI-A', 'https://visio.univ-annaba.dz/cnia-2027-pleniere', u.org.full_name],
@@ -493,7 +490,6 @@ async function seedCnia2027({ e, u }) {
 
   const cniaEv = await one('SELECT e.*, en.name AS entity_name, u.full_name AS organizer_name FROM events e JOIN entities en ON en.id = e.entity_id JOIN users u ON u.id = e.organizer_id WHERE e.id = ?', [cniaId]);
 
-  // 30 inscriptions (note: auteur2@esi.dz N'EST PAS inscrit => cas RG-08)
   await createRegistrationRow({ event: cniaEv, userId: u.auteur1.id, category: 'presenter', attendanceMode: 'presential', fullName: u.auteur1.full_name, email: u.auteur1.email, institution: u.auteur1.institution, amount: 5000, status: 'paid', present: 0, withDocs: true });
   await createRegistrationRow({ event: cniaEv, userId: u.auteur3.id, category: 'presenter', attendanceMode: 'online', fullName: u.auteur3.full_name, email: u.auteur3.email, institution: u.auteur3.institution, amount: 2500, status: 'paid', present: 0, withDocs: true });
   await createRegistrationRow({ event: cniaEv, userId: u.etud.id, category: 'student', attendanceMode: 'presential', fullName: u.etud.full_name, email: u.etud.email, institution: u.etud.institution, amount: 1000, status: 'paid', present: 0, withDocs: true });
@@ -516,7 +512,6 @@ async function seedCnia2027({ e, u }) {
     });
   }
 
-  // Collaborateurs délégués sur CNIA 2027
   await exec(
     `INSERT INTO event_collaborators (event_id, user_id, collab_role, can_edit_event, can_triage_req, can_ai_assist, can_logistics, invited_by)
      VALUES (?, ?, 'co_organizer', 1, 1, 1, 1, ?),
@@ -524,7 +519,6 @@ async function seedCnia2027({ e, u }) {
     [cniaId, u.mansouri_n.id, u.org.id, cniaId, u.guendouz.id, u.org.id],
   );
 
-  // Lot pré-approuvé N2 + file haute volumétrie de demandes participants (CNIA 2027)
   const batchRes = await exec(
     `INSERT INTO request_batches (event_id, batch_code, title, created_by, ai_summary, organizer_note, total_requests, total_amount, status, n2_decided_by, n2_decision, n2_opinion, n2_decided_at)
      VALUES (?, 'LOT-CNIA2027-001', ?, ?, ?, ?, 4, 14000, 'n2_approved', ?, 'approved', ?, ?)`,
@@ -655,51 +649,43 @@ async function seedJecs2026({ e, u }) {
 }
 
 async function seedValidationAndMultiFacultyEvents({ e, u }) {
-  // 4 événements de validation & règles métiers (CDC §7)
   const extra = [
-    // 1) Local en attente N1 (chef_info -> doyen_ft)
     {
       slug: 'jiia-2027', type: 'journee_etude', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: "Journée d'Initiation à l'Ingénierie Automatique (JIIA 2027)",
       org: u.org, ent: e.dep_info, start: dateIn(40), end: dateIn(40), room: 'SALLE-SEMIN-INFO',
       cap: 60, est: 45000, alloc: null, status: 'submitted', withSub: false,
     },
-    // 2) International approuvé par N4 + N2, en attente N3 (rectorat)
     {
       slug: 'icai-2027', type: 'conf_int', scope: 'international', format: 'hybrid', cover: '/assets/events/ai-conf.jpg',
       title: 'International Conference on Applied Informatics (ICAI 2027)',
       org: u.dir_lri, ent: e.lab, start: dateIn(105), end: dateIn(107), room: 'AMPHI-A',
       cap: 300, est: 900000, alloc: null, status: 'n2_approved', withSub: false,
     },
-    // 3) Chevauchement dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
     {
       slug: 'wds-ft-2027', type: 'workshop', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: 'Workshop Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
       org: u.brahimi, ent: e.dep_elec, start: dateIn(75), end: dateIn(76), room: 'SALLE-CONF-1',
       cap: 80, est: 60000, alloc: null, status: 'n1_approved', withSub: false,
     },
-    // 4) Brouillon international < 90 jours (délai RG-14 insuffisant à la soumission)
     {
       slug: 'colloque-retard-2027', type: 'colloque_int', scope: 'international', format: 'online', cover: '/assets/events/science-research.jpg',
       title: 'Colloque International Express (test RG-14 < 90 jours)',
       org: u.org, ent: e.dep_info, start: dateIn(45), end: dateIn(46), room: null,
       cap: 200, est: 120000, alloc: null, status: 'draft', withSub: false,
     },
-    // 5) Faculté des Sciences (pour comparaison 8 facultés TB-03 N3)
     {
       slug: 'mathematiques-appl-2026', type: 'colloque_nat', scope: 'national', format: 'presential', cover: '/assets/events/science-research.jpg',
       title: 'Colloque National de Mathématiques Appliquées (CNMA)',
       org: u.aitali, ent: e.dep_math, start: dateIn(-20), end: dateIn(-19), room: 'SALLE-CONF-2',
       cap: 120, est: 160000, alloc: 140000, status: 'closed', withSub: true,
     },
-    // 6) Faculté des Sciences de l'Ingéniorat (pour comparaison 8 facultés TB-03 N3)
     {
       slug: 'genie-meca-2027', type: 'seminaire', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
       title: 'Séminaire Innovation Mécanique & Matériaux',
       org: u.belkacem, ent: e.dep_gm, start: dateIn(35), end: dateIn(35), room: 'SALLE-SEMIN-FSI',
       cap: 80, est: 75000, alloc: 70000, status: 'validated', withSub: false,
     },
-    // 7) Grande compétition étudiante & collaboration inter-universitaire (autre / custom type)
     {
       slug: 'hackathon-olympiades-ia-2027', type: 'autre', customType: 'Compétition nationale étudiante & Hackathon',
       scope: 'national', format: 'hybrid', cover: '/assets/events/tech-summit.jpg',
@@ -770,7 +756,6 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
     }
   }
 
-  // Collaborations inter-universitaires & propositions de compétitions étudiantes
   await exec(
     `INSERT INTO collaborations
        (kind, title, organization_name, organization_type, city_country, contact_name, contact_email, contact_phone,

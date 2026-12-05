@@ -10,7 +10,6 @@ export const GET = route(async (request) => {
   return json({ requests: await listRegistrationRequests(reg.id) });
 });
 
-/** Dépôt d'une demande par un participant inscrit (avec ou sans compte universitaire) */
 export const POST = route(async (request) => {
   const reg = await requireRegistrationByToken(request);
   enforce([{ key: `reg_req:${reg.id}`, limit: 15, windowMs: 60 * MIN }]);

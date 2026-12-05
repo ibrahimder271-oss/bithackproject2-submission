@@ -8,13 +8,6 @@ import { randomCode } from './tokens.js';
 import { storeGenerated, readStored } from './storage.js';
 import { CATEGORY_LABELS, DECISION_LABELS, EVENT_TYPE_LABELS, FORMAT_LABELS, eventTypeLabel, formatDate, formatDateTime, formatMoney } from './labels.js';
 
-/**
- * Documents PDF générés (M6 D-01 … D-05, RG-11) :
- * reçu, badge, attestations (participation, communication, évaluateur, comité d'org, bénévole),
- * programme PDF, livre des résumés, liste des participants, feuille d'émargement,
- * rapport d'évaluation anonymisé, livre d'actes, rapport final.
- */
-
 const BRAND = '#0b5e7a';
 const INK = '#1b2430';
 const MUTED = '#5b6675';
@@ -69,7 +62,6 @@ async function qrBlock(doc, code, x, y, size = 110) {
   doc.fillColor(INK);
 }
 
-/** Cachet et visa officiel du Recteur (UBMA Annaba) imprimé sur les attestations et lettres officielles */
 function drawRectorStamp(doc, cx, cy) {
   const STAMP = '#0E3A7E';
   const SEAL_ACCENT = '#A1000C';
@@ -88,8 +80,6 @@ function drawRectorStamp(doc, cx, cy) {
     .text('ANNABA · ALGERIE', cx - 35, cy + 25, { width: 70, align: 'center' });
   doc.restore();
 }
-
-// ---------------- Builders ----------------
 
 export async function buildReceipt({ code, reg, event, payment, booking = null }) {
   return render({ size: 'A4', margin: 50, title: 'Reçu de paiement' }, async (doc) => {
@@ -174,7 +164,6 @@ export async function buildAttestation({ code, reg, event }) {
   });
 }
 
-/** D-03 / RG-11 — Attestations spécifiques : communication, évaluateur, comité d'org, bénévolat */
 export async function buildRoleAttestation({ code, event, holderName, affiliation = '', kind, title = '', extra = '' }) {
   const headings = {
     comm_attestation: 'ATTESTATION DE COMMUNICATION',
@@ -216,7 +205,6 @@ export async function buildRoleAttestation({ code, event, holderName, affiliatio
   });
 }
 
-/** PR-05 (Bonus) — Lettre officielle d'invitation pour visa (Conférencier invité) */
 export async function buildInvitationLetter({ code, event, speaker }) {
   return render({ size: 'A4', margin: 55, title: "Lettre d'invitation officielle" }, async (doc) => {
     header(doc, "Lettre d'invitation officielle (Visa & Mission)", 'Université Badji Mokhtar - Annaba · Rectorat');
@@ -267,7 +255,6 @@ export async function buildReviewReport({ code, submission, event, reviews, crit
   });
 }
 
-/** D-01 — Programme officiel PDF */
 export async function buildProgramPdf({ code, event, sessions, speakers = [] }) {
   return render({ size: 'A4', margin: 50, title: 'Programme officiel' }, async (doc) => {
     header(doc, 'Programme scientifique', t(`${event.title} · ${formatDate(event.start_date)} - ${formatDate(event.end_date)}`));
@@ -296,7 +283,6 @@ export async function buildProgramPdf({ code, event, sessions, speakers = [] }) 
   });
 }
 
-/** D-02 — Livre des résumés PDF (exclut automatiquement les soumissions retirées RG-08) */
 export async function buildAbstractsBook({ code, event, sessions, unscheduledPapers = [] }) {
   return render({ size: 'A4', margin: 50, title: 'Livre des résumés' }, async (doc) => {
     header(doc, 'Livre des résumés', t(`${event.title} · ${EVENT_TYPE_LABELS[event.type] || event.type}`));
@@ -320,7 +306,6 @@ export async function buildAbstractsBook({ code, event, sessions, unscheduledPap
   });
 }
 
-/** D-04a — Liste des participants PDF */
 export async function buildParticipantsListPdf({ code, event, registrations }) {
   return render({ size: 'A4', margin: 45, title: 'Liste des participants' }, async (doc) => {
     header(doc, 'Liste des participants', t(`${event.title} · ${registrations.length} inscrit(s)`));
@@ -335,7 +320,6 @@ export async function buildParticipantsListPdf({ code, event, registrations }) {
   });
 }
 
-/** D-04b — Feuille d'émargement par session PDF */
 export async function buildAttendanceSheetPdf({ code, event, sessions, registrations }) {
   return render({ size: 'A4', margin: 45, title: "Feuille d'émargement" }, async (doc) => {
     const list = sessions.length ? sessions : [{ title: 'Séance générale', day: event.start_date, start_time: '09:00', end_time: '17:00', room: event.location }];
@@ -354,7 +338,6 @@ export async function buildAttendanceSheetPdf({ code, event, sessions, registrat
   });
 }
 
-/** PO-01 — Livre d'actes : couverture + sommaire (pdfkit) + articles fusionnés (pdf-lib) */
 export async function buildProceedings({ code, event, papers }) {
   const loaded = [];
   for (const p of papers) {
@@ -402,7 +385,6 @@ export async function buildProceedings({ code, event, papers }) {
   return Buffer.from(await out.save());
 }
 
-/** D-05 — Rapport final : bilans participatif, financier (prévisionnel vs réel) et scientifique */
 export async function buildFinalReport({ code, event, stats }) {
   return render({ size: 'A4', margin: 50, title: 'Rapport final' }, async (doc) => {
     header(doc, 'Rapport final de la manifestation', t(event.title));
@@ -447,8 +429,6 @@ export async function buildFinalReport({ code, event, stats }) {
     await qrBlock(doc, code, 440, 690, 80);
   });
 }
-
-// ---------------- Persistance ----------------
 
 export async function ensureDocument({ type, targetType, targetId, eventId, holderName = null, code: fixedCode = null, regenerate = false }, build) {
   const existing = await one(

@@ -9,14 +9,6 @@ import { autoCloseEndedEvents } from '@/lib/postevent';
 import { audit } from '@/lib/audit';
 import { notifyUser } from '@/lib/notify';
 
-/**
- * Tâches planifiées (appelées par scripts/cron.js toutes les 5 min, en-tête X-Cron-Secret) :
- *  - alerte organisateur lorsque des recommandations d'affectation sont prêtes à être approuvées ;
- *  - relances automatiques des évaluateurs (W2 étape 3) ;
- *  - rappels J-7 et retrait automatique RG-08 des communications sans auteur inscrit ;
- *  - clôture automatique à la fin d'un événement & délivrance automatique des attestations avec cachet du Recteur ;
- *  - expiration des tentatives de paiement restées sans réponse (résilience).
- */
 export const POST = route(async (request) => {
   const given = Buffer.from(String(request.headers.get('x-cron-secret') || ''));
   const expected = Buffer.from(config().cronSecret);

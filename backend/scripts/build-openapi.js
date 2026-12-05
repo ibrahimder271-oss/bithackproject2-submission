@@ -1,8 +1,3 @@
-/**
- * Génère ../frontend/openapi.json (OpenAPI 3.0.3) — documentation de l'API R6, mock de paiement inclus.
- *   node scripts/build-openapi.js
- * Consultable sur /api-docs.html ou importable dans Swagger Editor / Postman.
- */
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

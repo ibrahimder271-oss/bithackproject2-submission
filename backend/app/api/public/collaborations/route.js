@@ -4,7 +4,6 @@ import { exec, query } from '@/lib/db';
 import { notify, notifyUser } from '@/lib/notify';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** Collaborations inter-universitaires & Grandes Compétitions Étudiantes (Public GET + Proposition POST) */
 export const GET = route(async () => {
   const [collaborations, competitions, partners] = await Promise.all([
     query(

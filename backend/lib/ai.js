@@ -1,20 +1,11 @@
 import { formatMoney, REQUEST_TYPE_LABELS } from './labels.js';
 
-/**
- * Moteur d'aide à la décision IA pour le tri des demandes participants,
- * la constitution de lots haute volumétrie N2/N3 et l'aide à la validation.
- *
- * Fonctionne de manière déterministe hors-ligne (scoring sémantique + règles métier
- * budgétaires et quotas) et peut être enrichi optionnellement si OPENAI_API_KEY est configurée.
- */
-
 const HIGH_SIGNAL_KEYWORDS = [
   'doctorant', 'these', 'thèse', 'accepte', 'acceptée', 'communication', 'orale', 'poster',
   'hors wilaya', 'laboratoire', 'sans financement', 'urgence', 'demonstration', 'démonstration',
 ];
 const LOW_SIGNAL_PATTERN = /\b(doublon|spam|faux|factice|sans motif)\b/;
 
-/** Évalue purement une demande participant selon contexte (soumissions, budget, quota, doublons) */
 export function scoreParticipantRequest(req, ctx = {}) {
   const {
     presenterEmails = new Set(),
@@ -29,7 +20,6 @@ export function scoreParticipantRequest(req, ctx = {}) {
   const amount = Number(req.requested_amount || 0);
   const requiresN2N3 = Boolean(req.requires_dean_director);
 
-  // Détection d'anomalie / doublon / demande manifestement non fondée
   if (duplicateCount > 2 || LOW_SIGNAL_PATTERN.test(text)) {
     return {
       priority_score: 22,
@@ -77,7 +67,6 @@ export function scoreParticipantRequest(req, ctx = {}) {
   }
 
   if (!requiresN2N3) {
-    // Demande administrative simple (rectification badge/attestation, duplicata...) → traitement direct
     score = Math.max(score, 76);
     return {
       priority_score: Math.min(99, score),
@@ -123,7 +112,6 @@ export function scoreParticipantRequest(req, ctx = {}) {
   };
 }
 
-/** Synthèse exécutive pour un lot haute volumétrie soumis à N2 (Doyen) et N3 (Directeur/Rectorat) */
 export function generateBatchExecutiveSummary(event, items) {
   const byType = new Map();
   const institutions = new Set();
@@ -150,7 +138,6 @@ export function generateBatchExecutiveSummary(event, items) {
     `Score de priorité moyen : ${avgScore}/100. Recommandation : validation groupée N2/N3 sous réserve de disponibilité budgétaire.`;
 }
 
-/** Aide IA facultative pour l'avis motivé N2 / N3 sur un événement */
 export function draftEventValidationBrief(event, counts = {}) {
   const subs = Number(counts.submissions || 0);
   const regs = Number(counts.registrations || 0);

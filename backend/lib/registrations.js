@@ -20,7 +20,6 @@ export function eventOpenForRegistration(event) {
   return !event.end_date || event.end_date >= today;
 }
 
-/** IN-01 — Inscription (mode présentiel/en ligne, consentement RG-12, capacité RG-10, tarif serveur RG-09) */
 export async function createRegistration(event, data, userId, ip) {
   if (!eventOpenForRegistration(event)) throw conflict('Les inscriptions ne sont pas ouvertes pour cet événement.');
   const mode = data.attendance_mode || 'presential';
@@ -88,7 +87,6 @@ export async function createRegistration(event, data, userId, ip) {
   return { token, amount, category: data.category, attendance_mode: mode, status: initialStatus };
 }
 
-/** IN-05 (Bonus) — Annulation d'inscription et libération automatique du premier inscrit en liste d'attente */
 export async function cancelRegistration(reg, ip = null) {
   if (reg.status === 'cancelled') throw conflict('Inscription déjà annulée.');
   const event = await loadEvent(reg.event_id);
@@ -149,7 +147,6 @@ export async function expireStaleAttempts(registrationId = null) {
   );
 }
 
-/** IN-02 — Nouvel essai de paiement (pour soi, un tiers parrainé non inscrit, ou groupé) */
 export async function initPayment(reg, gateway, ip, targetIds = null) {
   if (reg.status === 'cancelled') throw conflict('Inscription annulée.');
   const event = await loadEvent(reg.event_id);
@@ -207,10 +204,6 @@ export async function initPayment(reg, gateway, ip, targetIds = null) {
   return { transaction_ref: ref, amount: totalAmount, count: targets.length, gateway_url: `/pay.html#ref=${ref}` };
 }
 
-/**
- * Enregistre une personne NON inscrite comme tiers pris en charge par un participant déjà inscrit (`payerReg`).
- * Respecte strictement l'unicité (event_id, email) et recalcule le tarif côté serveur.
- */
 export async function createSponsoredRegistration(payerReg, data, ip = null) {
   const event = await loadEvent(payerReg.event_id);
   if (!eventOpenForRegistration(event)) throw conflict('Les inscriptions ne sont pas ouvertes pour cet événement.');
@@ -297,8 +290,6 @@ export async function sponsoredRegistrations(payerRegId) {
   }));
 }
 
-// ---------------- Passerelle simulée SATIM / CIB / Dahabia ----------------
-
 export async function gatewayAttempt(ref) {
   if (!/^TX-\d{8}-[A-Z0-9]{10}$/.test(ref)) throw badRequest('Référence invalide.');
   const row = await one(
@@ -339,7 +330,6 @@ export async function gatewayConfirm(ref, outcome) {
   return deliverWebhook(payload);
 }
 
-/** Rejoue le dernier webhook (démonstration de l'idempotence) */
 export async function gatewayReplay(ref) {
   const row = await one('SELECT payload FROM webhook_events WHERE transaction_ref = ? ORDER BY id DESC LIMIT 1', [ref]);
   if (!row) throw notFound('Aucun webhook à rejouer pour cette transaction.');
@@ -352,7 +342,6 @@ async function deliverWebhook(payload) {
   return { delivered: true, ...result };
 }
 
-/** Traitement IDEMPOTENT du webhook de confirmation */
 export async function handleWebhook(rawBody, signature) {
   const expected = Buffer.from(signWebhook(rawBody));
   const given = Buffer.from(String(signature || ''));
@@ -447,7 +436,6 @@ export async function handleWebhook(rawBody, signature) {
   return outcome;
 }
 
-/** IN-03 / IN-04 — Reçu et badge, générés une seule fois */
 export async function issuePaymentDocuments(registrationId) {
   const reg = await one('SELECT * FROM registrations WHERE id = ?', [registrationId]);
   if (!reg || reg.status !== 'paid') throw conflict('Inscription non payée.');
@@ -475,7 +463,6 @@ export function eventIsOver(event) {
   return event.status === 'closed' || (!!event.end_date && event.end_date < today);
 }
 
-/** IN-05 — Attestation de participation : uniquement après l'événement, uniquement pour les présents */
 export async function issueAttestation(reg, event) {
   if (!eventIsOver(event)) throw conflict("L'attestation est délivrée après l'événement.");
   if (reg.status !== 'paid' || !reg.present) throw forbidden("L'attestation est réservée aux participants pointés présents.");
@@ -485,11 +472,9 @@ export async function issueAttestation(reg, event) {
   );
 }
 
-/** D-03 / RG-11 — Délivre les 5 types d'attestations (participation, communication, évaluateur, comité d'organisation, bénévolat) */
 export async function issueAllAttestations(event) {
   let count = 0;
 
-  // 1) Participation (présents ou connectés en ligne uniquement)
   const regs = await query(`SELECT * FROM registrations WHERE event_id = ? AND status = 'paid' AND present = 1`, [event.id]);
   for (const reg of regs) {
     const existed = await one(`SELECT id FROM generated_documents WHERE type = 'attestation' AND target_type = 'registration' AND target_id = ?`, [reg.id]);
@@ -503,7 +488,6 @@ export async function issueAllAttestations(event) {
     }
   }
 
-  // 2) Communication (auteurs d'une soumission acceptée et non retirée)
   const commSubs = await query(
     `SELECT s.id, s.number, s.title, s.submitter_id,
             COALESCE(pi.presenter_name, (SELECT sa.full_name FROM submission_authors sa WHERE sa.submission_id = s.id ORDER BY sa.position LIMIT 1)) AS presenter_name,
@@ -527,7 +511,6 @@ export async function issueAllAttestations(event) {
     }
   }
 
-  // 3) Évaluateurs (ayant rendu TOUTES leurs évaluations actives)
   const reviewers = await query(
     `SELECT cm.id AS cm_id, cm.user_id, cm.affiliation, u.full_name,
             (SELECT COUNT(*) FROM review_assignments ra JOIN submissions s ON s.id = ra.submission_id
@@ -553,7 +536,6 @@ export async function issueAllAttestations(event) {
     }
   }
 
-  // 4 & 5) Comité d'organisation et Bénévoles (RG-11)
   const orgMembers = await query(
     `SELECT cm.id AS cm_id, cm.user_id, cm.role, cm.affiliation, u.full_name
        FROM committee_members cm JOIN users u ON u.id = cm.user_id
@@ -578,7 +560,6 @@ export async function issueAllAttestations(event) {
   return count;
 }
 
-/** IN-04 — Pointage à l'entrée par scan du badge */
 export async function checkIn(code, user, accessCheck, ip) {
   const reg = await one(
     `SELECT r.*, e.title AS event_title FROM registrations r JOIN events e ON e.id = r.event_id WHERE r.badge_code = ?`,
@@ -611,7 +592,6 @@ export async function checkIn(code, user, accessCheck, ip) {
   return { ...base, valid: true, alreadyCheckedIn: false, checked_in_at: now, message: 'Inscription et paiement confirmés. Présence enregistrée.' };
 }
 
-/** IN-04 / RG-16 — Connexion par lien personnel en ligne vaut pointage */
 export async function checkInOnline(reg, ip) {
   const event = await loadEvent(reg.event_id);
   if (reg.status !== 'paid') throw forbidden('Inscription non payée.');
@@ -630,7 +610,6 @@ export async function checkInOnline(reg, ip) {
   return { present: true, checked_in_at: reg.checked_in_at || now, sessions };
 }
 
-/** IN-06 — Réservation d'hébergement avec respect strict du quota (verrou sur l'offre) */
 export async function bookAccommodation(reg, offerId, nights, ip) {
   return tx(async (conn) => {
     const lockedReg = await one('SELECT id, status, amount FROM registrations WHERE id = ? FOR UPDATE', [reg.id], conn);

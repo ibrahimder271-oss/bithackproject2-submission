@@ -6,7 +6,6 @@ import { audit } from '@/lib/audit';
 import { notify } from '@/lib/notify';
 import { randomCode } from '@/lib/tokens';
 
-/** Validation / refus d'une proposition de collaboration inter-universitaire ou compétition étudiante */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   if (!['N3', 'N2', 'N4', 'A2'].includes(user.role)) throw forbidden('Réservé au Rectorat, aux Facultés ou organisateurs habilités.');

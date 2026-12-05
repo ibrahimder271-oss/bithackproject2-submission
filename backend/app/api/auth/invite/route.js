@@ -15,7 +15,6 @@ async function findInvite(token) {
   return user;
 }
 
-/** GET ?token= : informations de l'invitation (membre externe du comité, EV-03) */
 export const GET = route(async (request) => {
   enforce([{ key: `invite:${clientIp(request)}`, limit: 30, windowMs: 15 * MIN }]);
   const user = await findInvite(request.nextUrl.searchParams.get('token'));
@@ -23,7 +22,6 @@ export const GET = route(async (request) => {
   return json({ email: user.email, full_name: user.full_name, institution: user.institution });
 });
 
-/** POST : activation du compte invité (choix du mot de passe) puis connexion */
 export const POST = route(async (request) => {
   const ip = clientIp(request);
   enforce([{ key: `invite-accept:${ip}`, limit: 10, windowMs: 15 * MIN }]);

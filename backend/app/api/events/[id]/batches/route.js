@@ -4,7 +4,6 @@ import { batchCreateSchema } from '@/lib/validation';
 import { requireEventAccess } from '@/lib/rbac';
 import { createAndSubmitBatch } from '@/lib/requests';
 
-/** Regroupe un grand volume de demandes en un lot d'approbation N2 (Doyen) → N3 (Directeur/Rectorat) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

@@ -1,8 +1,3 @@
-/**
- * Timelines des workflows W1 / W2 / W3 / W4 : chaque étape est « done », « current » ou
- * « upcoming », avec l'horodatage de l'action correspondante (journal d'audit).
- */
-
 function firstAt(log, ...actions) {
   const row = log.find((l) => actions.includes(l.action));
   return row ? row.created_at : null;
@@ -21,7 +16,6 @@ function finalize(steps) {
   });
 }
 
-/** W1 — Validation de l'événement selon sa portée (RG-02) */
 export function eventTimeline(ev, log, circuit = null) {
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const validated = ['validated', 'closed'].includes(ev.status);
@@ -78,7 +72,6 @@ export function eventTimeline(ev, log, circuit = null) {
   return finalize(steps);
 }
 
-/** W2 — Cycle d'une soumission */
 export function submissionTimeline(sub, log, { assignedCount, completedCount }) {
   const decided = !!sub.decision;
   const steps = [
@@ -97,7 +90,6 @@ export function submissionTimeline(sub, log, { assignedCount, completedCount }) 
   return finalize(steps);
 }
 
-/** W3 — Inscription et participation */
 export function registrationTimeline(reg, log, { attestation }) {
   return finalize([
     { key: 'registered', label: 'Inscription enregistrée', at: reg.created_at, done: true },
@@ -108,7 +100,6 @@ export function registrationTimeline(reg, log, { attestation }) {
   ].map((s) => ({ ...s, at: s.at || (s.key === 'registered' ? firstAt(log, 'registration.created') : s.at) })));
 }
 
-/** W4 — Clôture et post-événement (bonus M7) */
 export function closureTimeline(ev, log, counts = {}) {
   const accepted = Number(counts.accepted || 0);
   const finals = Number(counts.final_versions || 0);

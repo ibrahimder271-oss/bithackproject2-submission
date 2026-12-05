@@ -2,7 +2,6 @@ import { route, json, notFound } from '@/lib/http';
 import { requireMockKey } from '@/lib/mockAuth';
 import { getRecord } from '@/lib/mocks/bib';
 
-/** MOCK BIB — Notice d'un enregistrement */
 export const GET = route(async (request, ctx) => {
   requireMockKey(request);
   const { ref } = await ctx.params;

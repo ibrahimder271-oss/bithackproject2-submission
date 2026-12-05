@@ -1,24 +1,5 @@
 import { normalizeInstitution } from './validation.js';
 
-/**
- * CO-03 — Assignation automatique de N évaluateurs par soumission.
- *
- * Règles :
- *  1. Conflit d'intérêt : un évaluateur n'évalue JAMAIS une soumission dont un auteur
- *     appartient à la même institution (comparaison normalisée : accents, casse, articles),
- *     ni une soumission dont il est lui-même auteur ou déposant.
- *  2. Charge équilibrée : on choisit en priorité les évaluateurs les moins chargés
- *     (charge existante + charge attribuée pendant ce tour).
- *  3. Les soumissions ayant le moins d'évaluateurs éligibles sont traitées en premier
- *     (heuristique « most constrained first ») pour éviter les impasses.
- *
- * Fonction PURE (testée dans tests/assignment.test.js).
- *
- * @param {Array<{id:number, submitterId:number, authors:Array<{email:string, affiliation:string}>, alreadyAssigned?:number[]}>} submissions
- * @param {Array<{userId:number, email:string, affiliation:string, load?:number}>} reviewers
- * @param {number} n  nombre d'évaluateurs par soumission
- * @returns {{ assignments: Array<{submissionId:number, reviewerId:number}>, shortfalls: Array<{submissionId:number, missing:number}> }}
- */
 export function computeAssignments(submissions, reviewers, n) {
   const load = new Map(reviewers.map((r) => [r.userId, r.load || 0]));
   const reviewerInfo = reviewers.map((r) => ({
@@ -59,11 +40,6 @@ export function computeAssignments(submissions, reviewers, n) {
   return { assignments, shortfalls };
 }
 
-/**
- * CO-05 — Note globale = moyenne pondérée des critères (0–10), arrondie au centième.
- * @param {Array<{criterion_id:number, score:number}>} scores
- * @param {Array<{id:number, weight:number}>} criteria
- */
 export function weightedScore(scores, criteria) {
   const byId = new Map(scores.map((s) => [Number(s.criterion_id), Number(s.score)]));
   let total = 0;
@@ -101,7 +77,6 @@ function normTokens(str) {
   return { clean, tokens: [...expanded] };
 }
 
-/** Calcule le score de pertinence thématique (ex: séminaire IA -> enseignants IA) */
 export function scoreTopicMatch(topicText, reviewerSpecialty) {
   if (!reviewerSpecialty) return { score: 0, matchedTerms: [] };
   const topic = normTokens(topicText);
@@ -120,11 +95,6 @@ export function scoreTopicMatch(topicText, reviewerSpecialty) {
   return { score, matchedTerms: matched.slice(0, 5) };
 }
 
-/**
- * Recommandation intelligente d'évaluateurs selon le domaine (IA / Sécurité / etc.),
- * le respect strict des conflits d'intérêt (CO-03) et l'équilibre de charge.
- * Retourne des propositions pour approbation finale par l'organisateur/superviseur.
- */
 export function computeRecommendedAssignments(submissions, reviewers, n, eventContext = '') {
   const load = new Map(reviewers.map((r) => [r.userId, r.load || 0]));
   const reviewerInfo = reviewers.map((r) => ({

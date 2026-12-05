@@ -20,13 +20,11 @@ function parseAuthors(raw) {
   }
 }
 
-/** CO-10 (bonus) : taux de similarité simulé déterministe (3.0 % – 19.5 %) */
 function simulatedSimilarity(sha256) {
   const byteVal = parseInt(String(sha256 || '00').slice(0, 4), 16) || 0;
   return Math.round((3 + (byteVal % 165) / 10) * 10) / 10;
 }
 
-/** CO-01 / CO-02 — Soumission en ligne (refusée hors période d'appel, max 300 mots, max 3/auteur principal) */
 export async function createSubmission(user, event, form, ip) {
   if (cfpState(event) !== 'open') {
     throw conflict(cfpState(event) === 'upcoming' ? "L'appel à communications n'est pas encore ouvert." : 'La date limite de soumission est dépassée : soumission refusée.');
@@ -99,7 +97,6 @@ export async function createSubmission(user, event, form, ip) {
   return { ...result, received_at: now };
 }
 
-/** CO-09 / PO-01 — Dépôt d'une version révisée (révision mineure) ou finale (acceptée) */
 export async function addVersion(user, submissionId, form, ip) {
   const sub = await one('SELECT * FROM submissions WHERE id = ?', [submissionId]);
   if (!sub || sub.submitter_id !== user.id) throw notFound('Soumission introuvable.');
@@ -152,12 +149,6 @@ export async function mySubmissions(user) {
   );
 }
 
-/**
- * Détail d'une soumission selon le point de vue :
- *  - auteur : tout sauf l'identité des évaluateurs et les commentaires confidentiels ;
- *  - président / organisateur : tout (auteurs ET évaluateurs + taux similarité) ;
- *  - évaluateur : refusé ici → il passe par /api/reviews (vue anonymisée).
- */
 export async function submissionDetail(user, submissionId) {
   const sub = await one(
     `SELECT s.*, e.title AS event_title, t.title AS theme_title FROM submissions s
@@ -229,7 +220,6 @@ export async function submissionDetail(user, submissionId) {
   };
 }
 
-/** Évaluateur : liste de ses assignations actives, anonymisées (CO-05) */
 export async function myReviews(user) {
   const rows = await query(
     `SELECT ra.id AS assignment_id, ra.status AS review_status, ra.due_at, s.number, s.title, s.abstract, s.keywords,
@@ -274,7 +264,6 @@ export async function reviewDetail(user, assignmentId) {
   };
 }
 
-/** CO-06 — Enregistrement de l'évaluation ; note globale calculée côté serveur */
 export async function submitReview(user, assignmentId, body, ip) {
   const a = await ownAssignment(user, assignmentId);
   const sub = await one('SELECT * FROM submissions WHERE id = ?', [a.submission_id]);
@@ -311,7 +300,6 @@ export async function submitReview(user, assignmentId, body, ip) {
   return { overall_score: overall };
 }
 
-/** CO-07 — Tableau de bord du président (avec détection de divergence et similarité CO-10) */
 export async function chairDashboard(eventId) {
   const subs = await query(
     `SELECT s.id, s.number, s.title, s.language, s.preferred_format, s.accepted_format, s.award, s.similarity_score,

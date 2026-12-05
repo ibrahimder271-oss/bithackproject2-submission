@@ -4,7 +4,6 @@ import { requireEventAccess } from '@/lib/rbac';
 import { enforceAuthorRegistrations } from '@/lib/review';
 import { config } from '@/lib/config';
 
-/** PR-03 / RG-08 — Vérification / retrait automatique des communications acceptées sans auteur inscrit et payé */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

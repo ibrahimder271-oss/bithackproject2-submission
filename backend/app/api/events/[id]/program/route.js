@@ -4,7 +4,6 @@ import { requireEventAccess } from '@/lib/rbac';
 import { programSchema } from '@/lib/validation';
 import { programForEditor, saveProgram } from '@/lib/events';
 
-/** EV-06 — Programme détaillé (sessions, horaires, présentateurs) */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

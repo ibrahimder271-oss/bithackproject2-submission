@@ -1,8 +1,3 @@
-/**
- * Cache mémoire à durée de vie (TTL) pour la page publique : absorbe un pic
- * d'inscriptions sans solliciter la base à chaque affichage. Invalidé à chaque
- * modification de l'événement (programme, comité, validation…).
- */
 const store = globalThis.__r6Cache || (globalThis.__r6Cache = new Map());
 
 export async function cached(key, ttlMs, loader) {

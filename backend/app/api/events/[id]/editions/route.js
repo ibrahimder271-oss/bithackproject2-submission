@@ -7,7 +7,6 @@ import { DOC_LABELS } from '@/lib/labels';
 
 const ALLOWED = ['program_pdf', 'abstracts_book', 'participants_list', 'attendance_sheet'];
 
-/** M6 (D-01, D-02, D-04) — Génération des éditions PDF de l'événement */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

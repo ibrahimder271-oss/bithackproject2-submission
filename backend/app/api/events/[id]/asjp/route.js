@@ -3,7 +3,6 @@ import { requireUser } from '@/lib/auth';
 import { requireEventAccess } from '@/lib/rbac';
 import { sendToAsjp } from '@/lib/postevent';
 
-/** PO-03 — Transmission des actes à ASJP / CERIST (API simulée) */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

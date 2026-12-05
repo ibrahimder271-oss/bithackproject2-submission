@@ -6,7 +6,6 @@ import { DOC_LABELS } from '@/lib/labels';
 import { eventIsOver, issueAttestation, issuePaymentDocuments } from '@/lib/registrations';
 import { loadEvent } from '@/lib/rbac';
 
-/** Inscriptions de l'utilisateur connecté (A1/A2/…) avec ses documents (reçu, badge, attestation après clôture) */
 export const GET = route(async () => {
   const user = await requireUser();
   const regs = await query(

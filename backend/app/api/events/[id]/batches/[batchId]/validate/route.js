@@ -4,7 +4,6 @@ import { batchValidateSchema } from '@/lib/validation';
 import { requireEventAccess } from '@/lib/rbac';
 import { validateRequestBatch } from '@/lib/requests';
 
-/** Validation groupée d'un lot de demandes par le Doyen (N2) puis le Directeur / Rectorat (N3) */
 export const POST = route(async (request, ctx) => {
   const user = await requireRole('N2', 'N3');
   const { id, batchId } = await ctx.params;

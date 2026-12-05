@@ -2,7 +2,6 @@ import { route, json, notFound, badRequest } from '@/lib/http';
 import { requireMockKey } from '@/lib/mockAuth';
 import { getRecord } from '@/lib/mocks/asjp';
 
-/** MOCK ASJP — Résolution d'un DOI : ?doi= */
 export const GET = route(async (request) => {
   requireMockKey(request);
   const doi = request.nextUrl.searchParams.get('doi') || '';

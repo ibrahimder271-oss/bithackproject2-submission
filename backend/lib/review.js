@@ -9,10 +9,6 @@ import { DECISION_LABELS } from './labels.js';
 import { loadEvent } from './rbac.js';
 import { invalidatePublic } from './cache.js';
 
-/**
- * W2 étape 2 — À la clôture de l'appel, assignation automatique (CO-03).
- * Idempotent : ne complète que les soumissions qui n'ont pas encore N évaluateurs actifs.
- */
 async function loadAssignmentContext(eventId) {
   const event = await loadEvent(eventId);
   const subs = await query(
@@ -39,7 +35,6 @@ async function loadAssignmentContext(eventId) {
   return { event, subs, reviewers, authors, allAssigns };
 }
 
-/** Prévisualisation des recommandations par spécialité (sans aucune écriture : le superviseur/organisateur a le dernier mot) */
 export async function getAssignmentRecommendations(eventId) {
   const { event, subs, reviewers, authors, allAssigns } = await loadAssignmentContext(eventId);
   if (!subs.length) return { submissions: [], shortfalls: [], requires_approval: false };
@@ -89,10 +84,6 @@ export async function getAssignmentRecommendations(eventId) {
   };
 }
 
-/**
- * W2 étape 2 — Affectation finale approuvée par l'organisateur/superviseur (avec recommandations intelligentes).
- * Idempotent et vérifie strictement les règles anti-COI CO-03 même en choix manuel.
- */
 export async function runAssignment(eventId, actorId = null, ip = null, approvedAssignments = null) {
   const { event, subs, reviewers, authors, allAssigns } = await loadAssignmentContext(eventId);
   if (!subs.length) {
@@ -204,7 +195,6 @@ export async function runAssignment(eventId, actorId = null, ip = null, approved
   return { assigned: assignments.length, shortfalls };
 }
 
-/** CO-04 / RG-06 — Déclaration de conflit d'intérêt par un évaluateur et remplacement automatique */
 export async function declareCoi(user, assignmentId, reason, ip = null) {
   const a = await one('SELECT * FROM review_assignments WHERE id = ?', [assignmentId]);
   if (!a || a.reviewer_id !== user.id) throw notFound('Évaluation introuvable.');
@@ -222,7 +212,6 @@ export async function declareCoi(user, assignmentId, reason, ip = null) {
     targetType: 'submission', targetId: sub.id, details: { reason: reason || 'COI' }, ip,
   });
 
-  // Remplacement automatique sans intervention humaine
   const reviewers = await query(
     `SELECT cm.user_id, cm.affiliation, u.email,
             (SELECT COUNT(*) FROM review_assignments ra JOIN submissions s2 ON s2.id = ra.submission_id
@@ -268,7 +257,6 @@ export async function declareCoi(user, assignmentId, reason, ip = null) {
   return { coi_recorded: true, replaced };
 }
 
-/** CO-07 / W2 étape 3 — Relance des évaluateurs en retard (ou proches de l'échéance) */
 export async function remindLateReviewers(eventId = null, { force = false, actorId = null } = {}) {
   const soon = toSqlDateTime(Date.now() + 2 * 24 * 3600 * 1000);
   const lastLimit = toSqlDateTime(Date.now() - 24 * 3600 * 1000);
@@ -295,7 +283,6 @@ export async function remindLateReviewers(eventId = null, { force = false, actor
   return { reminded: rows.length };
 }
 
-/** RG-08 / PR-03 — Rappel à J-7 et retrait automatique du programme si aucun auteur n'est inscrit/payé */
 export async function enforceAuthorRegistrations(eventId = null, { force = false, actorId = null } = {}) {
   const events = await query(
     `SELECT id, title, slug, organizer_id, start_date, author_reg_deadline
@@ -368,7 +355,6 @@ export async function enforceAuthorRegistrations(eventId = null, { force = false
   return { reminded, withdrawn };
 }
 
-/** CO-05 — Vue évaluateur : liste blanche stricte de champs (aucun nom, aucune affiliation) */
 export function toBlindSubmission(row) {
   return {
     assignment_id: row.assignment_id,
@@ -386,7 +372,6 @@ export function toBlindSubmission(row) {
   };
 }
 
-/** CO-05 / CO-08 — Évaluations vues par l'auteur : aucun identifiant ni nom d'évaluateur */
 export function toAuthorReviews(assignments, scores, criteria) {
   return assignments
     .filter((a) => a.status === 'completed')
@@ -403,7 +388,6 @@ export function toAuthorReviews(assignments, scores, criteria) {
     }));
 }
 
-/** CO-07 / CO-08 — Décision du président + notification avec rapport anonymisé */
 export async function decide(submissionId, decision, comment, actor, ip, acceptedFormat = null) {
   const sub = await one('SELECT * FROM submissions WHERE id = ?', [submissionId]);
   if (['accepted', 'rejected', 'withdrawn'].includes(sub.status)) throw conflict('Une décision définitive a déjà été rendue pour cette soumission.');

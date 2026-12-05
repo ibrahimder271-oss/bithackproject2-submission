@@ -4,7 +4,6 @@ import { canDecide, eventAccess, loadEvent } from '@/lib/rbac';
 import { one } from '@/lib/db';
 import { signedUrl } from '@/lib/storage';
 
-/** CO-07 — Rapport d'évaluation anonymisé (PDF) */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

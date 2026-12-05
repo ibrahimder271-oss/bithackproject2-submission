@@ -7,7 +7,6 @@ import { randomCode, randomToken, sha256 } from '@/lib/tokens';
 import { audit } from '@/lib/audit';
 import { invalidatePublic } from '@/lib/cache';
 
-/** PR-02 / PR-05 — Conférenciers invités (fiche, inscription gratuite, prise en charge) */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

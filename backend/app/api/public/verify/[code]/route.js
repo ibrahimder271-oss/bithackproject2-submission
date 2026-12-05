@@ -4,10 +4,6 @@ import { DOC_LABELS, CATEGORY_LABELS } from '@/lib/labels';
 import { enforce, MIN } from '@/lib/rateLimit';
 import { clientIp } from '@/lib/http';
 
-/**
- * Page publique de vérification d'authenticité (QR Code des reçus, badges, attestations, actes, rapports).
- * Ne renvoie que le minimum nécessaire à la vérification (pas d'e-mail, pas de téléphone).
- */
 export const GET = route(async (request, ctx) => {
   enforce([{ key: `verify:${clientIp(request)}`, limit: 60, windowMs: MIN }]);
   const { code } = await ctx.params;

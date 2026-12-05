@@ -1,10 +1,5 @@
 import process from 'node:process';
 
-/**
- * Configuration centralisée, lue depuis les variables d'environnement (.env).
- * Refuse de démarrer en production avec des secrets absents, trop courts ou par défaut.
- */
-
 function required(name, { minLength = 0 } = {}) {
   const value = process.env[name];
   if (!value) throw new Error(`Variable d'environnement manquante : ${name}`);

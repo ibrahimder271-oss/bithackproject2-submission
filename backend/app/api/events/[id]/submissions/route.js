@@ -6,7 +6,6 @@ import { config } from '@/lib/config';
 import { enforce, MIN } from '@/lib/rateLimit';
 import { getAssignmentRecommendations, remindLateReviewers } from '@/lib/review';
 
-/** CO-06 — Tableau de bord du président / organisateur (affectation soumise à approbation) */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
@@ -27,7 +26,6 @@ export const GET = route(async (request, ctx) => {
   });
 });
 
-/** CO-02 — Soumission en ligne (multipart : champs + PDF) par tout utilisateur connecté */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;

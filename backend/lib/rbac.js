@@ -65,6 +65,7 @@ export async function eventAccess(user, event) {
   const access = {
     read: false, manage: false, validateN1: false, validateN2: false, validateN3: false,
     chair: false, reviewer: false, logistics: false, finance: false, registrationsRead: false,
+    requestsRead: false, requestsTriage: false, aiTriage: false, batchValidateN2: false, batchValidateN3: false,
   };
   if (!user || !event) return access;
 
@@ -74,11 +75,17 @@ export async function eventAccess(user, event) {
   const published = ['validated', 'closed'].includes(event.status);
   const circuit = validationCircuit(event.scope || 'local', event.entity_type);
 
-  if (isOrganizer) Object.assign(access, { read: true, manage: true, registrationsRead: true, logistics: true, finance: true });
+  if (isOrganizer) {
+    Object.assign(access, {
+      read: true, manage: true, registrationsRead: true, logistics: true, finance: true,
+      requestsRead: true, requestsTriage: true, aiTriage: true,
+    });
+  }
 
   if (user.role === 'N4' && ue && ue.id === event.entity_id) {
     Object.assign(access, {
       read: true, manage: true, registrationsRead: true, logistics: true, finance: true,
+      requestsRead: true, requestsTriage: true, aiTriage: true,
       validateN1: event.status === 'submitted' && circuit.includes('N1_N4'),
     });
   }
@@ -86,7 +93,7 @@ export async function eventAccess(user, event) {
     const deptId = ue.type === 'department' ? ue.id : ue.department_id;
     if (deptId && (deptId === event.entity_department_id || deptId === event.entity_id)) {
       Object.assign(access, {
-        read: true, registrationsRead: true,
+        read: true, registrationsRead: true, requestsRead: true, aiTriage: true,
         validateN1: event.status === 'submitted' && circuit.includes('N1_N4'),
       });
     }
@@ -95,14 +102,14 @@ export async function eventAccess(user, event) {
     const facultyId = ue.type === 'faculty' ? ue.id : ue.faculty_id;
     if (facultyId && facultyId === event.entity_faculty_id) {
       Object.assign(access, {
-        read: true, registrationsRead: true,
+        read: true, registrationsRead: true, requestsRead: true, aiTriage: true, batchValidateN2: true,
         validateN2: event.status === 'n1_approved' && circuit.includes('N2'),
       });
     }
   }
   if (user.role === 'N3' && notDraft) {
     Object.assign(access, {
-      read: true, registrationsRead: true,
+      read: true, registrationsRead: true, requestsRead: true, aiTriage: true, batchValidateN3: true,
       validateN3: event.status === 'n2_approved' && circuit.includes('N3'),
     });
   }
@@ -117,13 +124,13 @@ export async function eventAccess(user, event) {
   for (const m of memberships) {
     if (m.committee === 'scientific' && notDraft) {
       access.read = true;
-      if (m.role === 'chair') access.chair = true;
+      if (m.role === 'chair') Object.assign(access, { chair: true, requestsRead: true, aiTriage: true });
       if (m.role === 'reviewer') access.reviewer = true;
     } else if (m.committee === 'organization' && notDraft) {
       access.read = true;
-      if (m.role === 'org_chair') Object.assign(access, { manage: true, registrationsRead: true, logistics: true, finance: true });
-      if (m.role === 'treasurer') Object.assign(access, { registrationsRead: true, finance: true });
-      if (m.role === 'logistics') Object.assign(access, { logistics: true, registrationsRead: true });
+      if (m.role === 'org_chair') Object.assign(access, { manage: true, registrationsRead: true, logistics: true, finance: true, requestsRead: true, requestsTriage: true, aiTriage: true });
+      if (m.role === 'treasurer') Object.assign(access, { registrationsRead: true, finance: true, requestsRead: true });
+      if (m.role === 'logistics') Object.assign(access, { logistics: true, registrationsRead: true, requestsRead: true });
       if (m.role === 'volunteer') Object.assign(access, { logistics: true });
       if (m.role === 'communication') access.editPublic = true;
     }

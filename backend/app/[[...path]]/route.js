@@ -33,6 +33,7 @@ function resolveTargetRelativePath(segments) {
     if (segments[0] === 'app') return 'app.html';
     if (segments[0] === 'verifier') return 'verify.html';
     if (segments[0] === 'api-docs') return 'api-docs.html';
+    if (segments[0] === 'collaborations') return 'collaborations.html';
   }
   for (const seg of segments) {
     if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || seg.includes('/') || seg.includes('\\') || seg.includes('\0')) {

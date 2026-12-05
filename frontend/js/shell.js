@@ -106,7 +106,13 @@ function renderFooter() {
           <div class="small muted">${esc(t('campus_line'))}</div>
         </div>
       </div>
-      <div class="small muted">${esc(t('footer_right'))}</div>
+      <div class="footer-right">
+        <div class="footer-socials" aria-label="Réseaux sociaux UBMA">
+          <a href="https://www.facebook.com/UbmaOfficial/?locale=fr_FR" target="_blank" rel="noopener noreferrer" class="footer-social-link" aria-label="Facebook UBMA" title="Facebook">${icon('facebook', 'icon')}</a>
+          <a href="https://www.instagram.com/ubma.official/?hl=fr" target="_blank" rel="noopener noreferrer" class="footer-social-link" aria-label="Instagram UBMA" title="Instagram">${icon('instagram', 'icon')}</a>
+        </div>
+        <div class="small muted">${esc(t('footer_right'))}</div>
+      </div>
     </div>`;
 }
 

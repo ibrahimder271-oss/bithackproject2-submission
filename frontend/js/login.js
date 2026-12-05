@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { onLangChange, t, tl, translateStaticDom } from './i18n.js';
+import { icon } from './icons.js';
 import { clearSessionCache, initShell } from './shell.js';
 import { esc, formatErrorAlert, qs, qsa } from './ui.js';
 
@@ -104,8 +105,20 @@ async function boot() {
     });
   }
 
+  const togglePassBtn = qs('#toggle-pass-btn');
+  const passInput = qs('#login-password');
+  if (togglePassBtn && passInput) {
+    togglePassBtn.innerHTML = icon('eye', 'icon');
+    togglePassBtn.addEventListener('click', () => {
+      const show = passInput.type === 'password';
+      passInput.type = show ? 'text' : 'password';
+      togglePassBtn.setAttribute('aria-pressed', String(show));
+      togglePassBtn.innerHTML = icon(show ? 'eyeOff' : 'eye', 'icon');
+    });
+  }
+
   if (session?.demo_mode) {
-    qs('#login-layout').className = 'layout-split';
+    qs('#login-layout').className = 'layout-split auth-split';
     qs('#login-role-box')?.classList.remove('hidden');
     populateRoleSelect();
     qs('#demo-panel').classList.remove('hidden');

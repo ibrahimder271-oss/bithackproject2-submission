@@ -48,13 +48,15 @@ export async function createRegistration(event, data, userId, ip) {
     throw conflict("Une inscription existe déjà pour cette adresse e-mail. Un lien de reprise vient d'y être envoyé.");
   }
 
+  let initialStatus = 'pending_payment';
   if (mode === 'presential' && event.max_capacity != null) {
     const { taken } = await one(
-      `SELECT COUNT(*) AS taken FROM registrations WHERE event_id = ? AND attendance_mode = 'presential' AND status <> 'cancelled'`,
+      `SELECT COUNT(*) AS taken FROM registrations WHERE event_id = ? AND attendance_mode = 'presential' AND status NOT IN ('cancelled','waitlisted')`,
       [event.id],
     );
     if (Number(taken) >= Number(event.max_capacity)) {
-      throw conflict('La capacité maximale en présentiel est atteinte (RG-10).');
+      if (!data.allow_waitlist) throw conflict('La capacité maximale en présentiel est atteinte (RG-10).');
+      initialStatus = 'waitlisted';
     }
   }
 
@@ -63,23 +65,66 @@ export async function createRegistration(event, data, userId, ip) {
   const now = nowSql();
   const res = await exec(
     `INSERT INTO registrations (event_id, user_id, category, attendance_mode, full_name, email, phone, institution,
+                                dietary_needs, accessibility_needs, needs_meal,
                                 consent_given, consent_at, amount, status, access_token_hash, badge_code, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'pending_payment', ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     [event.id, userId, data.category, mode, data.full_name, data.email, data.phone, data.institution,
-      now, amount, sha256(token), badgeCode, now],
+      data.dietary_needs || 'standard', data.accessibility_needs || null, data.needs_meal === false ? 0 : 1,
+      now, amount, initialStatus, sha256(token), badgeCode, now],
   );
   await audit({
     eventId: event.id, actorId: userId, action: 'registration.created', targetType: 'registration', targetId: res.insertId,
-    details: { category: data.category, attendance_mode: mode, amount }, ip,
+    details: { category: data.category, attendance_mode: mode, amount, status: initialStatus }, ip,
   });
   await notify({
     userId,
     email: data.email,
-    subject: `Inscription enregistrée — ${event.title}`,
-    body: `Votre inscription (${CATEGORY_LABELS[data.category]}, ${mode === 'online' ? 'en ligne' : 'présentiel'}, ${formatMoney(amount)}) est enregistrée et en attente de paiement.\nConservez ce lien personnel pour suivre votre dossier :`,
+    subject: initialStatus === 'waitlisted' ? `Liste d'attente — ${event.title}` : `Inscription enregistrée — ${event.title}`,
+    body: initialStatus === 'waitlisted'
+      ? `La capacité présentielle étant atteinte, votre demande a été placée en liste d'attente (IN-05). Vous serez notifié(e) automatiquement dès qu'une place se libère :`
+      : `Votre inscription (${CATEGORY_LABELS[data.category]}, ${mode === 'online' ? 'en ligne' : 'présentiel'}, ${formatMoney(amount)}) est enregistrée et en attente de paiement.\nConservez ce lien personnel pour suivre votre dossier :`,
     link: `/register.html?event=${encodeURIComponent(event.slug)}#token=${token}`,
   });
-  return { token, amount, category: data.category, attendance_mode: mode };
+  return { token, amount, category: data.category, attendance_mode: mode, status: initialStatus };
+}
+
+/** IN-05 (Bonus) — Annulation d'inscription et libération automatique du premier inscrit en liste d'attente */
+export async function cancelRegistration(reg, ip = null) {
+  if (reg.status === 'cancelled') throw conflict('Inscription déjà annulée.');
+  const event = await loadEvent(reg.event_id);
+  const promoted = await tx(async (conn) => {
+    await exec(`UPDATE registrations SET status = 'cancelled' WHERE id = ?`, [reg.id], conn);
+    await exec(`DELETE FROM accommodation_bookings WHERE registration_id = ?`, [reg.id], conn);
+    await audit({ eventId: event.id, actorId: reg.user_id, action: 'registration.cancelled', targetType: 'registration', targetId: reg.id, ip }, conn);
+
+    if (reg.attendance_mode === 'presential' && reg.status !== 'waitlisted') {
+      const nextWait = await one(
+        `SELECT * FROM registrations WHERE event_id = ? AND attendance_mode = 'presential' AND status = 'waitlisted' ORDER BY id ASC LIMIT 1 FOR UPDATE`,
+        [event.id], conn,
+      );
+      if (nextWait) {
+        const resumeToken = randomToken(32);
+        await exec(
+          `UPDATE registrations SET status = 'pending_payment', resume_token_hash = ? WHERE id = ?`,
+          [sha256(resumeToken), nextWait.id], conn,
+        );
+        await audit({ eventId: event.id, action: 'registration.waitlist_promoted', targetType: 'registration', targetId: nextWait.id, ip }, conn);
+        return { nextWait, resumeToken };
+      }
+    }
+    return null;
+  });
+
+  if (promoted) {
+    await notify({
+      userId: promoted.nextWait.user_id,
+      email: promoted.nextWait.email,
+      subject: `Place libérée ! Confirmez votre inscription — ${event.title}`,
+      body: `Une place en présentiel vient de se libérer pour « ${event.title} ». Utilisez ce lien personnel pour finaliser votre paiement :`,
+      link: `/register.html?event=${encodeURIComponent(event.slug)}#token=${promoted.resumeToken}`,
+    });
+  }
+  return { cancelled: true, waitlist_promoted: !!promoted };
 }
 
 export async function registrationByToken(token) {
@@ -108,6 +153,7 @@ export async function expireStaleAttempts(registrationId = null) {
 export async function initPayment(reg, gateway, ip) {
   if (reg.status === 'paid') throw conflict('Cette inscription est déjà payée.');
   if (reg.status === 'cancelled') throw conflict('Inscription annulée.');
+  if (reg.status === 'waitlisted') throw conflict("Votre inscription est en liste d'attente : attendez qu'une place se libère.");
   const event = await loadEvent(reg.event_id);
   if (!eventOpenForRegistration(event)) throw conflict('Les paiements sont clos pour cet événement.');
   await expireStaleAttempts(reg.id);

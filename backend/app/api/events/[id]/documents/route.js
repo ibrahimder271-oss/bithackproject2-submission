@@ -17,7 +17,7 @@ export const GET = route(async (request, ctx) => {
       WHERE event_id = ?
         AND (
           target_type = 'event'
-          OR type IN ('comm_attestation','reviewer_attestation','org_attestation','volunteer_attestation')
+          OR type IN ('comm_attestation','reviewer_attestation','org_attestation','volunteer_attestation','invitation_letter','award_attestation')
         )
       ORDER BY created_at DESC, id DESC`,
     [event.id],

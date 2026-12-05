@@ -20,7 +20,8 @@ export const GET = route(async (request, ctx) => {
   const full = access.manage || access.finance || access.logistics;
   const showPayments = access.manage || access.finance;
   const rows = await query(
-    `SELECT r.id, r.full_name, r.email, r.phone, r.institution, r.category, r.attendance_mode, r.amount, r.status,
+    `SELECT r.id, r.full_name, r.email, r.phone, r.institution, r.category, r.attendance_mode,
+            r.dietary_needs, r.accessibility_needs, r.needs_meal, r.amount, r.status,
             r.transaction_ref, r.paid_at, r.present, r.checked_in_at, r.created_at, o.residence_name, b.nights,
             (b.nights * o.price_per_night) AS accommodation_cost
        FROM registrations r
@@ -42,7 +43,7 @@ export const GET = route(async (request, ctx) => {
     const header = ['Nom', 'E-mail', 'Téléphone', 'Établissement', 'Catégorie', 'Mode', 'Montant (DZD)', 'Statut', 'Référence transaction', 'Payé le (UTC)', 'Présent', 'Pointé le (UTC)', 'Hébergement', 'Nuits', 'Coût hébergement (DZD)'];
     const lines = list.map((r) => [r.full_name, r.email, r.phone, r.institution, CATEGORY_LABELS[r.category] || r.category,
       r.attendance_mode === 'online' ? 'En ligne' : 'Présentiel', r.amount,
-      r.status === 'paid' ? 'Payé' : 'En attente de paiement', r.transaction_ref, r.paid_at, r.present ? 'Oui' : 'Non', r.checked_in_at,
+      r.status === 'paid' ? 'Payé' : r.status === 'waitlisted' ? "Liste d'attente" : r.status === 'cancelled' ? 'Annulée' : 'En attente de paiement', r.transaction_ref, r.paid_at, r.present ? 'Oui' : 'Non', r.checked_in_at,
       r.residence_name, r.nights, r.accommodation_cost].map(csvCell).join(';'));
     const csv = '﻿' + [header.map(csvCell).join(';'), ...lines].join('\r\n');
     return new NextResponse(csv, {

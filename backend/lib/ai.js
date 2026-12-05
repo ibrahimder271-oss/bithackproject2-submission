@@ -1,100 +1,100 @@
-import { REQUEST_TYPE_LABELS, formatMoney } from './labels.js';
-
-const PRIORITY_KEYWORDS = [
-  'doctorant', 'phd', 'thèse', 'these', 'présentateur', 'presentateur',
-  'communication acceptée', 'acceptee', 'oral', 'poster',
-  'hors wilaya', 'tamanrasset', 'adrar', 'béchar', 'bechar', 'ouargla', 'constantine', 'oran', 'alger', 'usthb',
-  'sans financement', 'bourse', 'handicap', 'étudiant', 'etudiant', 'international',
-];
-
-const DUPLICATE_PENALTY_NOTE = 'Demandes multiples détectées pour le même participant.';
+import { formatMoney, REQUEST_TYPE_LABELS } from './labels.js';
 
 /**
- * Copilote IA déterministe (scoring sémantique + contrainte budgétaire + statut académique)
- * Aucune dépendance externe requise : fonctionne hors-ligne avec explication transparente.
+ * Moteur d'aide à la décision IA pour le tri des demandes participants,
+ * la constitution de lots haute volumétrie N2/N3 et l'aide à la validation.
+ *
+ * Fonctionne de manière déterministe hors-ligne (scoring sémantique + règles métier
+ * budgétaires et quotas) et peut être enrichi optionnellement si OPENAI_API_KEY est configurée.
  */
+
+const HIGH_SIGNAL_KEYWORDS = [
+  'doctorant', 'these', 'thèse', 'accepte', 'acceptée', 'communication', 'orale', 'poster',
+  'hors wilaya', 'laboratoire', 'sans financement', 'urgence', 'demonstration', 'démonstration',
+];
+const LOW_SIGNAL_PATTERN = /\b(doublon|spam|faux|factice|sans motif)\b/;
+
+/** Évalue purement une demande participant selon contexte (soumissions, budget, quota, doublons) */
 export function scoreParticipantRequest(req, ctx = {}) {
+  const {
+    presenterEmails = new Set(),
+    acceptedAuthorEmails = new Set(),
+    duplicateCount = 1,
+    remainingBudget = 500000,
+    remainingAccommodation = 10,
+  } = ctx;
+
   const text = `${req.subject || ''} ${req.details || ''}`.toLowerCase();
-  let score = 45;
+  const email = String(req.requester_email || '').toLowerCase();
+  const amount = Number(req.requested_amount || 0);
+  const requiresN2N3 = Boolean(req.requires_dean_director);
+
+  // Détection d'anomalie / doublon / demande manifestement non fondée
+  if (duplicateCount > 2 || LOW_SIGNAL_PATTERN.test(text)) {
+    return {
+      priority_score: 22,
+      ai_recommendation: 'reject',
+      ai_confidence: 92,
+      ai_rationale: duplicateCount > 2
+        ? `Rejet suggéré : ${duplicateCount} demandes actives détectées pour ${email} (risque de doublon).`
+        : 'Rejet suggéré : motif insuffisant ou mention incohérente détectée par analyse sémantique.',
+    };
+  }
+
+  let score = 46;
   const reasons = [];
 
-  if (!req.requires_dean_director || req.request_type === 'certificate_rectification') {
-    score += 32;
-    reasons.push('demande administrative sans impact financier (traitable directement)');
-  } else if (req.request_type === 'fee_waiver') {
-    score += 18;
-    reasons.push("exonération de frais d'inscription");
-  } else if (req.request_type === 'accommodation_grant') {
-    score += 14;
-    reasons.push("demande d'hébergement universitaire");
-  } else if (req.request_type === 'travel_grant') {
-    score += 10;
-    reasons.push('demande de prise en charge déplacement');
-  } else if (req.request_type === 'quota_extension') {
-    score += 12;
-    reasons.push('extension exceptionnelle de quota');
-  }
-
-  if (req.participant_category === 'presenter') {
-    score += 18;
-    reasons.push('catégorie présentateur');
+  if (req.participant_category === 'presenter' || presenterEmails.has(email)) {
+    score += 22;
+    reasons.push('intervenant/présentateur');
   } else if (req.participant_category === 'student') {
-    score += 14;
+    score += 18;
     reasons.push('profil étudiant / doctorant');
+  } else {
+    score += 6;
+    reasons.push('profil auditeur');
   }
 
-  const emailLower = String(req.requester_email || '').toLowerCase();
-  if (ctx.acceptedAuthorEmails?.has(emailLower)) {
-    score += 20;
-    reasons.push('communication scientifique acceptée');
-  } else if (ctx.presenterEmails?.has(emailLower)) {
-    score += 10;
-    reasons.push('auteur d’une soumission déposée');
+  if (acceptedAuthorEmails.has(email)) {
+    score += 12;
+    reasons.push('auteur avec communication acceptée');
   }
 
-  let kwHits = 0;
-  for (const kw of PRIORITY_KEYWORDS) {
-    if (text.includes(kw)) kwHits++;
-  }
-  if (kwHits > 0) {
-    score += Math.min(18, kwHits * 6);
-    reasons.push('justification académique ou géographique solide');
+  const hits = HIGH_SIGNAL_KEYWORDS.filter((kw) => text.includes(kw)).length;
+  if (hits > 0) {
+    score += Math.min(14, hits * 5);
+    reasons.push('justification académique détaillée');
   }
 
-  if (String(req.details || '').trim().length < 25) {
-    score -= 15;
-    reasons.push('justification trop succincte');
+  if (amount > 0 && remainingBudget > 0) {
+    const ratio = amount / remainingBudget;
+    if (ratio <= 0.02) {
+      score += 6;
+    } else if (ratio > 0.15) {
+      score -= 12;
+      reasons.push('impact budgétaire élevé');
+    }
   }
 
-  const amount = Number(req.requested_amount || 0);
-  const remainingBudget = ctx.remainingBudget != null ? Number(ctx.remainingBudget) : Infinity;
-  const budgetExceeded = amount > 0 && remainingBudget < amount;
-  if (budgetExceeded) {
-    score -= 18;
-    reasons.push('dépasse le reliquat budgétaire estimé');
-  }
-
-  if (req.request_type === 'accommodation_grant' && ctx.remainingAccommodation != null && ctx.remainingAccommodation <= 0) {
-    score -= 12;
-    reasons.push('résidences universitaires complètes');
-  }
-
-  const duplicateCount = Number(ctx.duplicateCount || 0);
-  if (duplicateCount > 1) {
-    score -= Math.min(25, (duplicateCount - 1) * 14);
-    reasons.push(DUPLICATE_PENALTY_NOTE);
+  if (!requiresN2N3) {
+    // Demande administrative simple (rectification badge/attestation, duplicata...) → traitement direct
+    score = Math.max(score, 76);
+    return {
+      priority_score: Math.min(99, score),
+      ai_recommendation: 'approve',
+      ai_confidence: 95,
+      ai_rationale: `Traitement direct recommandé (${reasons.join(', ')}) : aucun impact budgétaire ni quota requis.`,
+    };
   }
 
   let recommendation;
   let confidence;
 
-  if (duplicateCount > 2 || score < 38) {
-    recommendation = 'reject';
-    confidence = 86;
-  } else if (!req.requires_dean_director && score >= 60) {
-    recommendation = 'approve';
-    confidence = 94;
-  } else if (budgetExceeded) {
+  if (req.request_type === 'accommodation_grant' && remainingAccommodation <= 0 && score < 78) {
+    recommendation = 'waitlist';
+    confidence = 84;
+    reasons.push('quota résidence saturé');
+  } else if (amount > remainingBudget && remainingBudget > 0) {
     recommendation = 'waitlist';
     confidence = 88;
     reasons.push('dépasse l’enveloppe résiduelle disponible');

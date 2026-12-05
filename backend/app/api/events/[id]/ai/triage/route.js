@@ -5,7 +5,7 @@ import { requireEventAccess } from '@/lib/rbac';
 import { runAiTriage } from '@/lib/requests';
 import { enforce, MIN } from '@/lib/rateLimit';
 
-/** Tri IA et traitement direct par l'organisateur ou le responsable habilité */
+/** Tri IA et traitement direct par l'organisateur ou un collaborateur habilité */
 export const POST = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
@@ -13,7 +13,7 @@ export const POST = route(async (request, ctx) => {
   enforce([{ key: `ai_triage:${user.id}`, limit: 40, windowMs: MIN }]);
   const data = aiTriageSchema.parse(await readJson(request, 2048));
   if (data.apply_direct && !(access.requestsTriage || access.manage)) {
-    throw forbidden("Seul l'organisateur habilité au traitement peut appliquer les décisions IA.");
+    throw forbidden("Seul l'organisateur ou un collaborateur habilité au traitement peut appliquer les décisions IA.");
   }
   const result = await runAiTriage(event, user, { applyDirect: data.apply_direct, threshold: data.threshold }, clientIp(request));
   return json(result);

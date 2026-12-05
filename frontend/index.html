@@ -58,34 +58,34 @@
           <button type="button" class="filter-chip" data-filter="open" aria-pressed="false" data-i18n="filter_open">Appels ouverts</button>
           <button type="button" class="filter-chip" data-filter="conf" aria-pressed="false" data-i18n="filter_conf">Conférences</button>
           <button type="button" class="filter-chip" data-filter="workshop" aria-pressed="false" data-i18n="filter_workshop">Journées &amp; Workshops</button>
-          <button type="button" class="filter-chip" data-filter="competition" aria-pressed="false">Compétitions &amp; Collabs</button>
+          <button type="button" class="filter-chip" data-filter="competition" aria-pressed="false" data-i18n="filter_competition">Compétitions &amp; Collabs</button>
           <button type="button" class="filter-chip" data-filter="closed" aria-pressed="false" data-i18n="filter_closed">Clôturés</button>
         </div>
         <div class="row">
-          <button type="button" class="btn outline sm" id="view-toggle-btn" data-view="grid">Vue agenda consolidé</button>
-          <a href="/collaborations" class="btn outline sm">Collaborations &amp; Compétitions →</a>
+          <button type="button" class="btn outline sm" id="view-toggle-btn" data-view="grid" data-i18n="view_agenda_btn">Vue agenda consolidé</button>
+          <a href="/collaborations" class="btn outline sm" data-i18n="btn_collab_page">Collaborations &amp; Compétitions →</a>
         </div>
       </div>
 
       <div class="form-grid card card-compact" id="agenda-filters">
         <div class="field">
-          <label for="filter-faculty">Faculté (Agenda EV-04)</label>
+          <label for="filter-faculty" data-i18n="filter_faculty_label">Faculté (Agenda EV-04)</label>
           <select id="filter-faculty">
-            <option value="">Toutes les facultés</option>
+            <option value="" data-i18n="filter_all_faculties">Toutes les facultés</option>
           </select>
         </div>
         <div class="field">
-          <label for="filter-type">Type de manifestation</label>
+          <label for="filter-type" data-i18n="filter_type_label">Type de manifestation</label>
           <select id="filter-type">
-            <option value="">Tous les types</option>
+            <option value="" data-i18n="filter_all_types">Tous les types</option>
           </select>
         </div>
         <div class="field">
-          <label for="filter-from">À partir du</label>
+          <label for="filter-from" data-i18n="filter_from_label">À partir du</label>
           <input id="filter-from" type="date">
         </div>
         <div class="field">
-          <label for="filter-to">Jusqu'au</label>
+          <label for="filter-to" data-i18n="filter_to_label">Jusqu'au</label>
           <input id="filter-to" type="date">
         </div>
       </div>

@@ -110,7 +110,11 @@ export async function buildReceipt({ code, reg, event, payment, booking = null }
     }
     doc.moveDown(0.8);
     doc.rect(50, doc.y, 495, 44).fill('#eef6f9');
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(15).text(t(`Montant payé : ${formatMoney(payment.amount)}`), 65, doc.y + 14);
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(15).text(t(`Montant individuel : ${formatMoney(reg.amount)}`), 65, doc.y + 14);
+    if (Number(payment?.amount || 0) > Number(reg.amount || 0)) {
+      doc.moveDown(0.4);
+      doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(t(`Transaction groupée (tiers inclus) : ${formatMoney(payment.amount)}`), 65);
+    }
     doc.moveDown(2);
     doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(
       t("Aucune donnée de carte bancaire n'est conservée par la plateforme. Ce reçu est vérifiable en ligne via le QR Code."),

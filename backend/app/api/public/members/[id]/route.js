@@ -13,8 +13,8 @@ function parseCv(raw) {
 
 /**
  * Page CV publique d'un membre du comité scientifique :
- * uniquement accessible si l'utilisateur siège dans le comité scientifique d'au moins un événement validé/clôturé.
- * Ne divulgue jamais e-mail privé, mot de passe, ni évaluations en double aveugle (CO-04 / RG-12).
+ * uniquement accessible si l'utilisateur siège dans le comité d'au moins un événement validé/clôturé.
+ * Ne divulgue jamais e-mail privé, mot de passe, ni évaluations en double aveugle.
  */
 export const GET = route(async (request, ctx) => {
   const { id } = await ctx.params;
@@ -26,7 +26,7 @@ export const GET = route(async (request, ctx) => {
             cm.role AS committee_role, cm.affiliation AS committee_affiliation
        FROM committee_members cm
        JOIN events e ON e.id = cm.event_id
-      WHERE cm.user_id = ? AND cm.committee = 'scientific' AND e.status IN ('validated', 'closed')
+      WHERE cm.user_id = ? AND e.status IN ('validated', 'closed')
       ORDER BY e.start_date DESC`,
     [userId],
   );
@@ -36,7 +36,7 @@ export const GET = route(async (request, ctx) => {
   }
 
   const user = await one(
-    `SELECT u.id, u.full_name, u.institution, u.specialty, u.academic_title, u.lab_unit, u.cv_json,
+    `SELECT u.id, u.full_name, u.institution, u.academic_title, u.lab_unit, u.cv_json,
             en.name AS entity_name
        FROM users u
        LEFT JOIN entities en ON en.id = u.entity_id
@@ -45,17 +45,13 @@ export const GET = route(async (request, ctx) => {
   );
   if (!user) throw notFound('Profil scientifique introuvable.');
 
-  const fallbackDomains = user.specialty
-    ? String(user.specialty).split(/[,;·]/).map((s) => s.trim()).filter(Boolean)
-    : ['Recherche scientifique', 'Comité de lecture'];
-
   const cv = parseCv(user.cv_json) || {
     campus: user.institution.includes('Badji Mokhtar') ? 'Campus Sidi Amar — Annaba' : user.institution,
     faculty: user.entity_name || null,
     lab: user.lab_unit || null,
     bio_fr: `${user.full_name} est enseignant(e)-chercheur(se) affilié(e) à ${user.institution} et membre actif des comités scientifiques de la plateforme PUI R6.`,
     bio_en: `${user.full_name} is a researcher and faculty member affiliated with ${user.institution} serving on scientific conference committees.`,
-    domains: fallbackDomains,
+    domains: ['Informatique', 'Intelligence artificielle', 'Recherche scientifique'],
     education: [],
     experience: [],
     publications: [],

@@ -11,7 +11,7 @@ if (existsSync('.env')) {
 import bcrypt from 'bcryptjs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { randomCode, sha256 } from '../lib/tokens.js';
-import { exec, nowSql, one, pool } from '../lib/db.js';
+import { exec, nowSql, one, pool, query } from '../lib/db.js';
 import { storeSubmissionPdf } from '../lib/storage.js';
 import {
   archiveToBib,
@@ -22,6 +22,7 @@ import {
   sendToAsjp,
 } from '../lib/postevent.js';
 import { ensureDocument, buildBadge, buildReceipt } from '../lib/documents.js';
+import { COMMITTEE_PROFILES } from './committee-cvs.js';
 
 function dateIn(days) {
   const d = new Date(Date.now() + days * 86400_000);
@@ -46,6 +47,7 @@ async function makePdf(title, author) {
 const TABLES_DELETE_ORDER = [
   'participant_requests',
   'request_batches',
+  'event_collaborators',
   'collaborations',
   'event_surveys',
   'event_partners',
@@ -53,6 +55,7 @@ const TABLES_DELETE_ORDER = [
   'accommodation_offers',
   'generated_documents',
   'webhook_events',
+  'payment_attempt_items',
   'payment_attempts',
   'registrations',
   'event_fees',
@@ -106,12 +109,12 @@ async function seedEventTypesAndCalendar() {
     ['conf_nat', 'Conférence nationale', 'National Conference', 'مؤتمر وطني', 'national', 60, 2],
     ['colloque_int', 'Colloque international', 'International Colloquium', 'ملتقى دولي', 'international', 90, 3],
     ['colloque_nat', 'Colloque national', 'National Colloquium', 'ملتقى وطني', 'national', 60, 4],
-    ['ecole_thematique', 'École thématique', 'Thematic School', 'مدرسة موضوعاتية', 'national', 60, 5],
+    ['ecole_thematique', 'École thématique', 'Thematic School', 'مدرسة موضوعاتية', 'national', 45, 5],
     ['journee_etude', "Journée d'étude", 'Study Day', 'يوم دراسي', 'local', 30, 6],
-    ['seminaire', 'Séminaire', 'Seminar', 'ندوة', 'local', 30, 7],
-    ['workshop', 'Workshop', 'Workshop', 'ورشة عمل', 'local', 30, 8],
-    ['journee_doctorale', 'Journée doctorale', 'Doctoral Day', 'يوم دكتوراه', 'local', 30, 9],
-    ['table_ronde', 'Table ronde', 'Round Table', 'مائدة مستديرة', 'local', 30, 10],
+    ['seminaire', 'Séminaire', 'Seminar', 'ندوة', 'local', 15, 7],
+    ['workshop', 'Workshop', 'Workshop', 'ورشة عمل', 'local', 15, 8],
+    ['journee_doctorale', 'Journée doctorale', 'Doctoral Day', 'يوم دكتوراه', 'local', 21, 9],
+    ['table_ronde', 'Table ronde', 'Round Table', 'مائدة مستديرة', 'local', 15, 10],
     ['autre', 'Autre / Événement personnalisé', 'Other / Custom event', 'أخرى / تظاهرة مخصصة', 'local', 15, 11],
   ];
   for (const row of types) {
@@ -186,19 +189,25 @@ async function seedEntitiesAndUsers(pwHash) {
     ['auteur3', 'auteur3@univ-constantine2.dz', 'Dr. Tarek Benseghir', 'EXT', 'Université Constantine 2', null],
   ];
 
-  const { COMMITTEE_PROFILES } = await import('./committee-cvs.js');
+  const profileMap = {
+    org: COMMITTEE_PROFILES.organisateur,
+    dir_lri: COMMITTEE_PROFILES.directeur,
+    lyon: COMMITTEE_PROFILES.evaluateur,
+    brahimi: COMMITTEE_PROFILES.bouhadada,
+    aitali: COMMITTEE_PROFILES.farah,
+    belkacem: COMMITTEE_PROFILES.azizi,
+    paris: COMMITTEE_PROFILES.benyahia,
+  };
+
   const u = {};
   for (const [key, email, fullName, role, institution, entityId, specialty = null] of userRows) {
-    const prof = COMMITTEE_PROFILES[key] || null;
+    const prof = profileMap[key] || {};
+    const academicTitle = prof.academic_title || (fullName.startsWith('Pr.') ? 'Professeur des Universités (Pr.)' : fullName.startsWith('Dr.') ? 'Maître de Conférences (MCA/MCB)' : null);
+    const labUnit = prof.lab_unit || (specialty ? `Équipe ${specialty.split(',')[0].trim()}` : null);
+    const cvJson = prof.cv ? JSON.stringify(prof.cv) : null;
     const res = await exec(
       'INSERT INTO users (email, password_hash, full_name, role, institution, specialty, academic_title, lab_unit, cv_json, entity_id, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
-      [
-        email, pwHash, fullName, role, institution, specialty,
-        prof?.academic_title ?? null,
-        prof?.lab_unit ?? null,
-        prof ? JSON.stringify(prof.cv) : null,
-        entityId,
-      ],
+      [email, pwHash, fullName, role, institution, specialty, academicTitle, labUnit, cvJson, entityId],
     );
     u[key] = { id: res.insertId, email, full_name: fullName, role, institution, specialty, entity_id: entityId };
   }
@@ -393,7 +402,7 @@ async function seedCnia2027({ e, u }) {
   }
   await exec(
     'INSERT INTO event_partners (event_id, name, kind, logo_url, website, contribution_amount) VALUES (?, ?, ?, ?, ?, ?)',
-    [cniaId, 'CERIST Alger', 'co_organizer', '/assets/events/science-research.jpg', 'https://www.cerist.dz', 120000],
+    [cniaId, 'CERIST Alger', 'co_organizer', '/assets/events/tech-summit.jpg', 'https://www.cerist.dz', 120000],
   );
   await exec(
     'INSERT INTO event_partners (event_id, name, kind, logo_url, website, contribution_amount) VALUES (?, ?, ?, ?, ?, ?)',
@@ -507,56 +516,66 @@ async function seedCnia2027({ e, u }) {
     });
   }
 
+  // Collaborateurs délégués sur CNIA 2027
+  await exec(
+    `INSERT INTO event_collaborators (event_id, user_id, collab_role, can_edit_event, can_triage_req, can_ai_assist, can_logistics, invited_by)
+     VALUES (?, ?, 'co_organizer', 1, 1, 1, 1, ?),
+            (?, ?, 'request_coordinator', 0, 1, 1, 1, ?)`,
+    [cniaId, u.mansouri_n.id, u.org.id, cniaId, u.guendouz.id, u.org.id],
+  );
+
   // Lot pré-approuvé N2 + file haute volumétrie de demandes participants (CNIA 2027)
-  const regsAll1 = await query('SELECT id, full_name, email, institution, category, amount, status FROM registrations WHERE event_id = ? ORDER BY id', [cniaId]);
-  const pendingRegs = regsAll1.filter((r) => r.status === 'pending_payment');
   const batchRes = await exec(
-    `INSERT INTO request_batches (event_id, batch_code, title, created_by, ai_summary, organizer_note, total_requests, total_amount, status, n2_decided_by, n2_decision, n2_opinion, n2_decided_at, created_at)
-     VALUES (?, 'LOT-CNIA2027-001', ?, ?, ?, ?, 4, 14000, 'n2_approved', ?, 'approved', ?, ?, ?)`,
+    `INSERT INTO request_batches (event_id, batch_code, title, created_by, ai_summary, organizer_note, total_requests, total_amount, status, n2_decided_by, n2_decision, n2_opinion, n2_decided_at)
+     VALUES (?, 'LOT-CNIA2027-001', ?, ?, ?, ?, 4, 14000, 'n2_approved', ?, 'approved', ?, ?)`,
     [
       cniaId,
       'Lot prioritaire n° 1 — Exonérations doctorants & présentateurs hors wilaya',
       u.org.id,
-      "Synthèse IA : 4 demandes à fort impact scientifique (doctorants et jeunes chercheurs). Budget cumulé 14 000 DZD (~3,1 % du budget alloué 450 000 DZD). Risque de doublon : 0 %.",
-      'Dossier vérifié par la coordination ; transmission groupée pour signature Doyen (N2) puis Rectorat (N3).',
+      'Synthèse IA : 4 demandes à fort impact scientifique (doctorants et jeunes chercheurs). Budget cumulé 14 000 DZD. Risque de doublon : 0%.',
+      'Dossier vérifié par la coordination ; transmission groupée pour signature Doyen (N2) puis Direction/Rectorat (N3).',
       u.doyen_ft.id,
       'Avis favorable de la Faculté (N2) pour prise en charge groupée sur le reliquat manifestations scientifiques.',
-      dtIn(-2),
-      dtIn(-3),
+      nowSql(),
     ],
   );
-  const b1 = batchRes.insertId;
-  const sampleReqs = [
-    ['fee_waiver', "Exonération frais d'inscription — Doctorant 2e année", "Doctorant sans financement de laboratoire avec communication orale CNIA-001 acceptée.", 5000, 1, 'n2_approved', b1, 93, 'escalate_batch', regsAll1[0]],
-    ['accommodation_grant', 'Hébergement 3 nuits — Résidence El-Bouni', 'Présentateur externe de Constantine (hors wilaya) sollicitant la prise en charge de l’hébergement.', 4500, 1, 'n2_approved', b1, 88, 'escalate_batch', regsAll1[1]],
-    ['fee_waiver', 'Exonération partielle frais étudiant', 'Étudiant en Master Recherche ayant déposé un poster sur le TALN arabe.', 1000, 1, 'n2_approved', b1, 84, 'escalate_batch', regsAll1[2]],
-    ['travel_grant', 'Prise en charge déplacement Sétif — Annaba', 'Mission inter-universitaire avec présentation orale et atelier.', 3500, 1, 'n2_approved', b1, 81, 'escalate_batch', regsAll1[3]],
-    ['fee_waiver', 'Demande de bourse complète — Inscription en attente', 'Jeune chercheur hors wilaya sollicitant une exonération intégrale avant clôture des paiements.', Number(pendingRegs[0]?.amount || 2500), 1, 'pending', null, 50, null, pendingRegs[0] || regsAll1[4]],
-    ['accommodation_grant', 'Logement universitaire — 2 nuits', 'Chercheuse invitée venant de Constantine pour la session IA & Santé.', 3000, 1, 'pending', null, 50, null, pendingRegs[1] || regsAll1[5]],
-    ['certificate_rectification', 'Correction orthographique du nom sur badge', "Merci d'ajouter le titre Dr. avant mon nom sur le badge QR et la future attestation.", 0, 0, 'pending', null, 50, null, regsAll1[6]],
-    ['certificate_rectification', 'Mise à jour affiliation laboratoire sur attestation', 'Changement de rattachement vers le Laboratoire LRI (UBMA).', 0, 0, 'pending', null, 50, null, regsAll1[7]],
-    ['fee_waiver', 'Exonération frais doctorant LMD', "Doctorante UBMA présentant un poster accepté dans l'axe cybersécurité.", 1000, 1, 'pending', null, 50, null, pendingRegs[2] || regsAll1[8]],
-    ['quota_extension', 'Extension de quota présentiel — Équipe LRI', 'Demande de place supplémentaire en présentiel pour co-auteur d’une communication acceptée.', 0, 1, 'pending', null, 50, null, regsAll1[9]],
-    ['travel_grant', 'Frais de transport ferroviaire Alger — Annaba', 'Présentateur USTHB sans ordre de mission pris en charge par l’établissement d’origine.', 4000, 1, 'pending', null, 50, null, regsAll1[10]],
-    ['fee_waiver', 'Exonération auditeur libre', 'Auditeur sollicitant une dispense exceptionnelle des frais.', 2500, 1, 'pending', null, 50, null, pendingRegs[3] || regsAll1[11]],
-    ['accommodation_grant', 'Hébergement Sidi Amar — 3 nuits', 'Doctorant Oran présentant des travaux sur les graphes de connaissances.', 3600, 1, 'pending', null, 50, null, regsAll1[12]],
-    ['certificate_rectification', 'Correction nom établissement', "Typographie universitaire à corriger avant génération finale des attestations.", 0, 0, 'approved', null, 85, 'approve', regsAll1[13]],
+  const batchId1 = batchRes.insertId;
+  const regsAll1 = await query('SELECT id, full_name, email, institution, category FROM registrations WHERE event_id = ? ORDER BY id', [cniaId]);
+  const sampleRequests = [
+    ['fee_waiver', "Exonération frais d'inscription doctorant", 'Doctorant en 3e année sans financement de laboratoire ; communication soumise en apprentissage fédéré.', 1500, 1, 'n2_approved', batchId1, 88, 'escalate_batch'],
+    ['fee_waiver', 'Prise en charge partielle frais présentateur', 'Chercheur associé externe intervenant en session NLP ; demande de prise en charge.', 6000, 1, 'n2_approved', batchId1, 84, 'escalate_batch'],
+    ['accommodation_grant', 'Hébergement résidence universitaire (2 nuits)', 'Arrivée depuis Alger pour présentation orale ; demande de chambre en résidence universitaire.', 2500, 1, 'n2_approved', batchId1, 81, 'escalate_batch'],
+    ['travel_grant', 'Prise en charge mission / transport ferroviaire', 'Déplacement inter-universitaire Guelma-Annaba pour démonstration workshop.', 4000, 1, 'n2_approved', batchId1, 79, 'escalate_batch'],
+    ['fee_waiver', 'Demande exonération frais étudiant master 2', 'Étudiante en Master 2 IA ; souhaite assister aux plénières sans frais.', 1500, 1, 'pending', null, 50, null],
+    ['fee_waiver', "Exonération frais d'inscription chercheur", "Laboratoire sans dotation annuelle ; demande d'exonération complète.", 6000, 1, 'pending', null, 50, null],
+    ['accommodation_grant', 'Hébergement urgence résidence Sidi Achour', "Besoin d'hébergement 2 nuits à tarif universitaire.", 800, 1, 'pending', null, 50, null],
+    ['accommodation_grant', 'Hébergement hors quota — intervenant Skikda', "Sollicite une place d'hébergement universitaire pour 3 nuits.", 1200, 1, 'pending', null, 50, null],
+    ['travel_grant', 'Bourse mobilité jeune chercheur', 'Trajet longue distance avec présentation de poster ; demande aide transport.', 5500, 1, 'pending', null, 50, null],
+    ['quota_extension', 'Extension quota atelier pratique IA embarquée', "Groupe de 4 doctorants souhaitant intégrer l'atelier en dépassement.", 0, 1, 'pending', null, 50, null],
+    ['certificate_rectification', 'Correction orthographique du nom sur badge', 'Prénom composé mal orthographié lors de la saisie initiale.', 0, 0, 'pending', null, 50, null],
+    ['certificate_rectification', 'Ajout affiliation secondaire sur attestation', "Mentionner le laboratoire d'accueil en plus de l'université d'origine.", 0, 0, 'pending', null, 50, null],
+    ['fee_waiver', 'Exonération auditeur libre club scientifique', "Membre actif du club informatique UBMA participant à l'organisation.", 3500, 1, 'pending', null, 50, null],
+    ['accommodation_grant', 'Demande hébergement binôme doctorants', 'Deux nuits en résidence universitaire pour assister aux deux jours.', 1600, 1, 'pending', null, 50, null],
+    ['travel_grant', 'Frais de déplacement équipe démonstration', 'Transport matériel robotique depuis Constantine.', 7000, 1, 'pending', null, 50, null],
+    ['quota_extension', 'Dérogation inscription tardive groupe recherche', "Demande d'ouverture de 3 places supplémentaires auditeurs.", 0, 1, 'pending', null, 50, null],
+    ['fee_waiver', 'Bourse inscription jeune enseignante vacataire', 'Enseignante vacataire sans prise en charge institutionnelle.', 3500, 1, 'pending', null, 50, null],
+    ['certificate_rectification', 'Duplicata reçu électronique format administratif', "Besoin d'un libellé complet de l'établissement sur le reçu.", 0, 0, 'pending', null, 50, null],
   ];
-  for (const [reqType, subject, details, amount, reqN2N3, status, bId, score, aiRec, regObj] of sampleReqs) {
-    const rawCat = regObj?.category;
-    const reqCat = ['presenter', 'listener', 'student'].includes(rawCat) ? rawCat : 'listener';
+  for (const [idx, item] of sampleRequests.entries()) {
+    const [reqType, subject, details, amount, reqN2N3, status, bId, score, aiRec] = item;
+    const reg = regsAll1[idx % Math.max(1, regsAll1.length)];
     await exec(
       `INSERT INTO participant_requests
         (event_id, registration_id, requester_name, requester_email, institution, participant_category,
          request_type, subject, details, requested_amount, requires_dean_director, priority_score,
-         ai_recommendation, ai_confidence, ai_rationale, ai_analyzed_at, status, batch_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ai_recommendation, ai_confidence, ai_rationale, ai_analyzed_at, status, batch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        cniaId, regObj?.id ?? null, regObj?.full_name ?? 'Participant Démo', regObj?.email ?? 'participant@exemple.dz',
-        regObj?.institution ?? 'Université Badji Mokhtar - Annaba', reqCat,
+        cniaId, reg?.id ?? null, reg?.full_name ?? `Participant Démo ${idx + 1}`, reg?.email ?? `demande${idx + 1}@exemple.dz`,
+        reg?.institution ?? 'Université Badji Mokhtar - Annaba', ['presenter', 'listener', 'student'].includes(reg?.category) ? reg.category : 'listener',
         reqType, subject, details, amount, reqN2N3, score,
-        aiRec, aiRec ? 91 : null, aiRec ? 'Pré-qualifié lors de la démonstration initiale.' : null,
-        aiRec ? dtIn(-3) : null, status, bId, dtIn(-4),
+        aiRec, aiRec ? 91 : null, aiRec ? 'Pré-qualifié dans le lot prioritaire n°1.' : null,
+        aiRec ? nowSql() : null, status, bId,
       ],
     );
   }
@@ -652,10 +671,10 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
       org: u.dir_lri, ent: e.lab, start: dateIn(105), end: dateIn(107), room: 'AMPHI-A',
       cap: 300, est: 900000, alloc: null, status: 'n2_approved', withSub: false,
     },
-    // 3) Seconde conférence (nationale) dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
+    // 3) Chevauchement dans la même faculté (ft) que CNIA 2027 (dateIn(75)) -> RG-15
     {
-      slug: 'wds-ft-2027', type: 'conf_nat', scope: 'national', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
-      title: 'Conférence Nationale Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
+      slug: 'wds-ft-2027', type: 'workshop', scope: 'local', format: 'presential', cover: '/assets/events/engineering-workshop.jpg',
+      title: 'Workshop Systèmes Embarqués FT (chevauchement RG-15 avec CNIA)',
       org: u.brahimi, ent: e.dep_elec, start: dateIn(75), end: dateIn(76), room: 'SALLE-CONF-1',
       cap: 80, est: 60000, alloc: null, status: 'n1_approved', withSub: false,
     },
@@ -683,7 +702,7 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
     // 7) Grande compétition étudiante & collaboration inter-universitaire (autre / custom type)
     {
       slug: 'hackathon-olympiades-ia-2027', type: 'autre', customType: 'Compétition nationale étudiante & Hackathon',
-      scope: 'national', format: 'hybrid', cover: '/assets/events/ai-conf.jpg',
+      scope: 'national', format: 'hybrid', cover: '/assets/events/tech-summit.jpg',
       title: 'Grand Hackathon Inter-Universitaire & Olympiades IA UBMA 2027',
       org: u.org, ent: e.dep_info, start: dateIn(82), end: dateIn(84), room: 'AMPHI-A',
       cap: 400, est: 350000, alloc: 300000, status: 'validated', withSub: false,

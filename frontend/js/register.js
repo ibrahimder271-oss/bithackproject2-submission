@@ -134,7 +134,7 @@ function renderRegistrationForm(ev, draft = null) {
 
       <div class="row between">
         <a href="/e/${encodeURIComponent(ev.slug)}" class="btn outline">${icon('arrowLeft', 'icon')} ${esc(t('reg_back_ev'))}</a>
-        <button type="submit" class="btn lg" id="reg-submit-btn">${esc(t('reg_submit'))}</button>
+        <button type="submit" class="btn navy lg" id="reg-submit-btn">${esc(t('reg_submit'))}</button>
       </div>
     </form>
 
@@ -157,7 +157,7 @@ function renderRegistrationForm(ev, draft = null) {
 }
 
 function renderDossier(data) {
-  const { registration: reg, event: ev, payments, documents, accommodation, requests = [], timeline, visio_sessions: visioSessions = [] } = data;
+  const { registration: reg, event: ev, fees = [], payments, documents, accommodation, requests = [], sponsored = [], timeline, visio_sessions: visioSessions = [] } = data;
   const isPaid = reg.status === 'paid';
   const isWaitlisted = reg.status === 'waitlisted';
   const isCancelled = reg.status === 'cancelled';
@@ -178,14 +178,31 @@ function renderDossier(data) {
         </div>`).join('')}</div>`
     : `<p class="muted small mb-0">${esc(t('reg_docs_empty'))}</p>`;
 
-  const payHtml = isPaid
-    ? `<div class="card-soft small row between"><span>${esc(t('reg_tx_ref'))} : <strong class="mono">${esc(reg.transaction_ref || t('none'))}</strong></span><strong class="mono">${esc(formatMoney(reg.amount))}</strong></div>`
-    : isWaitlisted
-      ? `<div class="alert info small">Vous êtes en <strong>liste d'attente (IN-05)</strong>. Dès qu'une place en présentiel se libère, vous serez notifié(e) et pourrez finaliser le paiement.</div>`
-      : isCancelled
-        ? `<div class="alert danger small">Cette inscription a été annulée.</div>`
-        : `<form id="pay-form" class="stack-sm">
-         <p class="small muted mb-0">${esc(t('reg_choose_gw'))} <strong>${esc(formatMoney(reg.amount))}</strong> :</p>
+  const unpaidTargets = [
+    ...(!isPaid && !isWaitlisted && !isCancelled ? [{ id: reg.id, label: `${t('reg_sponsor_me')} — ${reg.full_name}`, amount: Number(reg.amount) }] : []),
+    ...sponsored
+      .filter((sp) => sp.status !== 'paid' && sp.status !== 'cancelled')
+      .map((sp) => ({ id: sp.id, label: `${sp.full_name} (${tl('category', sp.category)})`, amount: Number(sp.amount) })),
+  ];
+  const initialTotal = unpaidTargets.reduce((s, item) => s + item.amount, 0);
+
+  const payHtml = !unpaidTargets.length
+    ? (isPaid
+      ? `<div class="card-soft small row between"><span>${esc(t('reg_tx_ref'))} : <strong class="mono">${esc(reg.transaction_ref || t('none'))}</strong></span><strong class="mono">${esc(formatMoney(reg.amount))}</strong></div>`
+      : isWaitlisted
+        ? `<div class="alert info small">Vous êtes en <strong>liste d'attente (IN-05)</strong>. Dès qu'une place en présentiel se libère, vous serez notifié(e) et pourrez finaliser le paiement.</div>`
+        : `<div class="alert danger small">Cette inscription a été annulée.</div>`)
+    : `<form id="pay-form" class="stack-sm">
+         ${unpaidTargets.length > 1 || isPaid ? `
+           <div class="stack-sm">
+             <div class="small"><strong>${esc(t('reg_sponsor_select_label'))}</strong></div>
+             ${unpaidTargets.map((item) => `
+               <label class="card-soft row between">
+                 <span class="row"><input type="checkbox" class="pay-target-cb w-auto" value="${item.id}" data-amount="${item.amount}" checked> <span>${esc(item.label)}</span></span>
+                 <strong class="mono">${esc(formatMoney(item.amount))}</strong>
+               </label>`).join('')}
+           </div>` : `<input type="hidden" class="pay-target-single" value="${unpaidTargets[0].id}">`}
+         <p class="small muted mb-0">${esc(t('reg_choose_gw'))} <strong id="pay-total-lbl" class="mono">${esc(formatMoney(initialTotal))}</strong> :</p>
          <div class="grid-3">
            ${['CIB', 'SATIM', 'DAHABIA'].map((gw, idx) => `
              <label class="radio-card${idx === 0 ? ' selected' : ''}">
@@ -198,9 +215,71 @@ function renderDossier(data) {
          </div>
          <div id="pay-error"></div>
          <div class="row end">
-           <button type="submit" class="btn lg" id="pay-btn">${esc(t('reg_pay_btn'))} (${esc(formatMoney(reg.amount))})</button>
+           <button type="submit" class="btn lg" id="pay-btn">${esc(t('reg_pay_btn'))} (<span id="pay-btn-amt">${esc(formatMoney(initialTotal))}</span>)</button>
          </div>
        </form>`;
+
+  const sponsorFees = ['presenter', 'listener', 'student']
+    .map((cat) => {
+      const f = fees.find((x) => x.category === cat);
+      return f ? { category: cat, label: tl('category', cat), amount: Number(f.amount) } : null;
+    })
+    .filter(Boolean);
+
+  const sponsorSection = !isCancelled && sponsorFees.length ? `
+    <section class="card stack-sm">
+      <div>
+        <div class="row between">
+          <h2 class="mb-0">${esc(t('reg_sponsor_title'))}</h2>
+          <span class="chip brand">Tiers / Sponsor</span>
+        </div>
+        <p class="small muted mb-0">${esc(t('reg_sponsor_sub'))}</p>
+      </div>
+
+      ${sponsored.length ? `
+        <div class="stack-sm">
+          <div class="small"><strong>${esc(t('reg_sponsor_list_title'))} (${sponsored.length})</strong></div>
+          ${sponsored.map((sp) => `
+            <div class="card-soft row between">
+              <div>
+                <strong>${esc(sp.full_name)}</strong> <span class="small muted">(${esc(sp.email)})</span>
+                <div class="small muted">${esc(sp.institution)} · ${esc(tl('category', sp.category))} · <strong class="mono">${esc(formatMoney(sp.amount))}</strong></div>
+              </div>
+              <div class="row">
+                <span class="chip ${sp.status === 'paid' ? 'ok' : 'warn'}">${esc(sp.status === 'paid' ? t('paid') : t('pending_short'))}</span>
+                ${sp.status === 'paid' && sp.badge_code ? `<a href="/verify.html?code=${encodeURIComponent(sp.badge_code)}" target="_blank" rel="noopener" class="btn outline sm">${icon('qr', 'icon')} ${esc(t('verify'))}</a>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>` : ''}
+
+      <form id="sponsor-form" class="card-soft stack-sm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="sp-cat">${esc(t('category'))} *</label>
+            <select id="sp-cat" name="category">
+              ${sponsorFees.map((f) => `<option value="${esc(f.category)}">${esc(f.label)} — ${esc(formatMoney(f.amount))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="sp-name">${esc(t('full_name'))} *</label>
+            <input id="sp-name" name="full_name" type="text" required minlength="3" maxlength="150" placeholder="Dr. / Doctorant…">
+          </div>
+          <div class="field">
+            <label for="sp-email">${esc(t('email'))} *</label>
+            <input id="sp-email" name="email" type="email" required>
+          </div>
+          <div class="field">
+            <label for="sp-inst">${esc(t('institution'))} *</label>
+            <input id="sp-inst" name="institution" type="text" required minlength="2" maxlength="200" value="${esc(reg.institution || '')}">
+          </div>
+        </div>
+        <div id="sponsor-error"></div>
+        <div class="row end">
+          <button type="submit" class="btn outline sm" data-mode="basket">${esc(t('reg_sponsor_add_btn'))}</button>
+          <button type="submit" class="btn sm" data-mode="paynow">${esc(t('reg_sponsor_pay_now_btn'))}</button>
+        </div>
+      </form>
+    </section>` : '';
 
   const paymentsHistory = payments.length
     ? `<div class="table-wrap mt-1">
@@ -246,7 +325,7 @@ function renderDossier(data) {
   } else if (offers.length && reg.attendance_mode !== 'online') {
     accSection = `<section class="card stack-sm">
       <h2 class="mb-0">${esc(t('ev_accommodation'))}</h2>
-      <p class="small muted mb-0">${esc(t('reg_acc_sub'))}${!isPaid ? esc(t('reg_acc_added_note')) : ''}</p>
+      <p class="small muted mb-0">${esc(t('reg_acc_sub'))}${!isPaid ? esc(t('reg_acc_added_note')) : esc(t('reg_acc_onsite_note'))}</p>
       <div id="acc-error"></div>
       <div class="stack-sm">
         ${offers.map((o) => `
@@ -271,7 +350,10 @@ function renderDossier(data) {
       <section class="card stack-sm">
         <div class="row between">
           <h2 class="mb-0">${esc(t('reg_dossier_of', { name: reg.full_name }))}</h2>
-          <span class="chip ${statusTone}">${esc(statusLabel)}</span>
+          <div class="row">
+            ${reg.sponsor_name ? `<span class="chip info">${esc(t('reg_sponsored_chip', { name: reg.sponsor_name }))}</span>` : ''}
+            <span class="chip ${statusTone}">${esc(statusLabel)}</span>
+          </div>
         </div>
         <dl class="kv mt-1">
           <dt>${esc(t('email'))}</dt><dd>${esc(reg.email)}</dd>
@@ -290,6 +372,8 @@ function renderDossier(data) {
         ${payHtml}
         ${paymentsHistory}
       </section>
+
+      ${sponsorSection}
 
       <section class="card stack-sm">
         <h2 class="mb-0">${esc(t('reg_docs_section'))}</h2>
@@ -399,15 +483,38 @@ async function loadDossier(token) {
 
     const payForm = qs('#pay-form');
     if (payForm) {
+      const updatePayTotal = () => {
+        const cbs = qsa('.pay-target-cb', payForm);
+        if (!cbs.length) return;
+        let tot = 0;
+        let cnt = 0;
+        cbs.forEach((cb) => {
+          if (cb.checked) {
+            tot += Number(cb.dataset.amount || 0);
+            cnt++;
+          }
+        });
+        const lbl = qs('#pay-total-lbl', payForm);
+        const btnAmt = qs('#pay-btn-amt', payForm);
+        if (lbl) lbl.textContent = formatMoney(tot);
+        if (btnAmt) btnAmt.textContent = formatMoney(tot);
+        const btn = qs('#pay-btn', payForm);
+        if (btn) btn.disabled = cnt === 0;
+      };
+      qsa('.pay-target-cb', payForm).forEach((cb) => cb.addEventListener('change', updatePayTotal));
+
       payForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const gw = payForm.querySelector('input[name="gateway"]:checked')?.value || 'CIB';
+        const selectedTargets = qsa('.pay-target-cb:checked', payForm).map((cb) => Number(cb.value));
+        const single = qs('.pay-target-single', payForm);
+        const targetIds = selectedTargets.length ? selectedTargets : (single ? [Number(single.value)] : undefined);
         const btn = qs('#pay-btn');
         btn.disabled = true;
         try {
           const res = await regApi('/api/registrations/me/pay', token, {
             method: 'POST',
-            body: { gateway: gw },
+            body: { gateway: gw, ...(targetIds ? { target_registration_ids: targetIds } : {}) },
           });
           sessionStorage.setItem(`ubma_reg_return_${res.transaction_ref}`, JSON.stringify({ event: currentSlug, token }));
           sessionStorage.setItem('ubma_last_reg', JSON.stringify({ event: currentSlug, token }));
@@ -415,6 +522,45 @@ async function loadDossier(token) {
         } catch (err) {
           qs('#pay-error').innerHTML = formatErrorAlert(err);
           btn.disabled = false;
+        }
+      });
+    }
+
+    const spForm = qs('#sponsor-form');
+    if (spForm) {
+      let spMode = 'basket';
+      qsa('button[type="submit"]', spForm).forEach((b) => {
+        b.addEventListener('click', () => { spMode = b.dataset.mode || 'basket'; });
+      });
+      spForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        qs('#sponsor-error').innerHTML = '';
+        const fd = new FormData(spForm);
+        try {
+          const created = await regApi('/api/registrations/me/sponsor', token, {
+            method: 'POST',
+            body: {
+              category: fd.get('category'),
+              full_name: fd.get('full_name'),
+              email: fd.get('email'),
+              institution: fd.get('institution'),
+            },
+          });
+          if (spMode === 'paynow') {
+            const gw = payForm?.querySelector('input[name="gateway"]:checked')?.value || 'CIB';
+            const res = await regApi('/api/registrations/me/pay', token, {
+              method: 'POST',
+              body: { gateway: gw, target_registration_ids: [created.id] },
+            });
+            sessionStorage.setItem(`ubma_reg_return_${res.transaction_ref}`, JSON.stringify({ event: currentSlug, token }));
+            sessionStorage.setItem('ubma_last_reg', JSON.stringify({ event: currentSlug, token }));
+            window.location.href = res.gateway_url;
+            return;
+          }
+          toast(`${created.full_name} — ${t('reg_saved')}`, 'ok');
+          await loadDossier(token);
+        } catch (err) {
+          qs('#sponsor-error').innerHTML = formatErrorAlert(err);
         }
       });
     }
@@ -441,18 +587,18 @@ async function loadDossier(token) {
     if (reqForm) {
       reqForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        qs('#reg-req-error').innerHTML = '';
-        const fd = new FormData(reqForm);
         const btn = qs('#reg-req-submit');
         btn.disabled = true;
+        qs('#reg-req-error').innerHTML = '';
         try {
+          const fd = new FormData(reqForm);
           await regApi('/api/registrations/me/requests', token, {
             method: 'POST',
             body: {
               request_type: fd.get('request_type'),
-              requested_amount: Number(fd.get('requested_amount') || 0),
               subject: fd.get('subject'),
               details: fd.get('details'),
+              requested_amount: Number(fd.get('requested_amount') || 0),
             },
           });
           toast(t('op_saved'), 'ok');
@@ -578,7 +724,7 @@ async function renderLandingSelector() {
               <strong>${esc(ev.title)}</strong>
               <div class="small muted">${esc(formatDateRange(ev.start_date, ev.end_date))} · ${esc(ev.location || '')}</div>
             </div>
-            <span class="btn sm">${esc(t('ev_register_btn'))}</span>
+            <span class="btn navy sm">${esc(t('ev_register_btn'))}</span>
           </a>`).join('') || `<p class="muted small mb-0">${esc(t('reg_none_open'))}</p>`}
       </div>
     </div>

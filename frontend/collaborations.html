@@ -20,8 +20,8 @@
           <span aria-hidden="true">›</span>
           <span data-i18n="nav_collab">Collaborations &amp; Compétitions</span>
         </nav>
-        <h1 class="mb-0">Collaborations Inter-Universitaires &amp; Compétitions Étudiantes</h1>
-        <p class="muted mb-0">Espace ouvert aux universités partenaires, laboratoires, entreprises et clubs étudiants pour co-organiser hackathons, olympiades, conférences et grands défis.</p>
+        <h1 class="mb-0" data-i18n="collab_hero_title">Collaborations Inter-Universitaires &amp; Compétitions Étudiantes</h1>
+        <p class="muted mb-0" data-i18n="collab_hero_sub">Espace ouvert aux universités partenaires, laboratoires, entreprises et clubs étudiants pour co-organiser hackathons, olympiades, conférences et grands défis.</p>
       </div>
     </section>
 
@@ -29,10 +29,10 @@
       <section class="stack-sm">
         <div class="row between">
           <div>
-            <h2 class="mb-0">Grandes Compétitions &amp; Événements Collaboratifs Ouverts</h2>
-            <p class="small muted mb-0">Hackathons, olympiades et challenges ouverts aux étudiants et partenaires inter-universitaires.</p>
+            <h2 class="mb-0" data-i18n="collab_comp_title">Grandes Compétitions &amp; Événements Collaboratifs Ouverts</h2>
+            <p class="small muted mb-0" data-i18n="collab_comp_sub">Hackathons, olympiades et challenges ouverts aux étudiants et partenaires inter-universitaires.</p>
           </div>
-          <a href="#propose-collab" class="btn sm">Proposer un partenariat / compétition</a>
+          <a href="#propose-collab" class="btn sm" data-i18n="collab_propose_cta">Proposer un partenariat / compétition</a>
         </div>
         <div id="competitions-grid" class="grid-2">
           <div class="card muted" data-i18n="loading">Chargement…</div>
@@ -40,33 +40,33 @@
       </section>
 
       <section class="stack-sm">
-        <h2 class="mb-0">Partenariats &amp; Collaborations Approuvées</h2>
+        <h2 class="mb-0" data-i18n="collab_approved_title">Partenariats &amp; Collaborations Approuvées</h2>
         <div id="collaborations-list" class="grid-2"></div>
       </section>
 
       <section id="partners-strip" class="stack-sm hidden">
-        <h2 class="mb-0">Co-organisateurs &amp; Sponsors associés</h2>
+        <h2 class="mb-0" data-i18n="collab_partners_title">Co-organisateurs &amp; Sponsors associés</h2>
         <div id="partners-grid" class="grid-3"></div>
       </section>
 
       <section id="propose-collab" class="card stack">
         <div>
-          <h2 class="mb-0">Proposer une collaboration ou une compétition étudiante avec l'UBMA</h2>
-          <p class="small muted mb-0">Une autre université, un laboratoire, une entreprise ou un club peut soumettre une proposition d'événement conjoint ; elle est examinée par le Rectorat (N3) et les Facultés (N2).</p>
+          <h2 class="mb-0" data-i18n="collab_form_title">Proposer une collaboration ou une compétition étudiante avec l'UBMA</h2>
+          <p class="small muted mb-0" data-i18n="collab_form_sub">Une autre université, un laboratoire, une entreprise ou un club peut soumettre une proposition d'événement conjoint ; elle est examinée par le Rectorat (N3) et les Facultés (N2).</p>
         </div>
 
         <form id="collab-form" class="stack-sm">
           <div class="form-grid">
             <div class="field">
-              <label for="c-kind">Nature du projet *</label>
+              <label for="c-kind" data-i18n="collab_kind_label">Nature du projet *</label>
               <select id="c-kind" name="kind" required>
-                <option value="student_competition">Grande compétition / Hackathon étudiant</option>
-                <option value="university_collab">Collaboration inter-universitaire (colloque, école, séminaire)</option>
-                <option value="partnership">Partenariat institutionnel / Sponsoring</option>
+                <option value="student_competition" data-i18n="collab_kind_comp_opt">Grande compétition / Hackathon étudiant</option>
+                <option value="university_collab" data-i18n="collab_kind_uni_opt">Collaboration inter-universitaire (colloque, école, séminaire)</option>
+                <option value="partnership" data-i18n="collab_kind_part_opt">Partenariat institutionnel / Sponsoring</option>
               </select>
             </div>
             <div class="field">
-              <label for="c-org-type">Type d'organisme *</label>
+              <label for="c-org-type" data-i18n="collab_org_type_label">Type d'organisme *</label>
               <select id="c-org-type" name="organization_type" required>
                 <option value="university">Université / École supérieure</option>
                 <option value="research_lab">Laboratoire / Centre de recherche</option>
@@ -76,54 +76,54 @@
               </select>
             </div>
             <div class="field field-full">
-              <label for="c-title">Titre de la collaboration ou compétition *</label>
-              <input id="c-title" name="title" type="text" required minlength="5" maxlength="250" placeholder="Ex : Olympiades Nationales d'IA Étudiante 2027">
+              <label for="c-title" data-i18n="collab_title_label">Titre de la collaboration ou compétition *</label>
+              <input id="c-title" name="title" type="text" required minlength="5" maxlength="250" data-i18n-placeholder="collab_title_ph" placeholder="Ex : Olympiades Nationales d'IA Étudiante 2027">
             </div>
             <div class="field">
-              <label for="c-org-name">Université ou organisme partenaire *</label>
-              <input id="c-org-name" name="organization_name" type="text" required minlength="2" maxlength="200" placeholder="Ex : Université de Constantine 2">
+              <label for="c-org-name" data-i18n="collab_org_name_label">Université ou organisme partenaire *</label>
+              <input id="c-org-name" name="organization_name" type="text" required minlength="2" maxlength="200" data-i18n-placeholder="collab_org_name_ph" placeholder="Ex : Université de Constantine 2">
             </div>
             <div class="field">
-              <label for="c-city">Ville / Pays</label>
-              <input id="c-city" name="city_country" type="text" maxlength="150" placeholder="Ex : Constantine, Algérie">
+              <label for="c-city" data-i18n="collab_city_label">Ville / Pays</label>
+              <input id="c-city" name="city_country" type="text" maxlength="150" data-i18n-placeholder="collab_city_ph" placeholder="Ex : Constantine, Algérie">
             </div>
             <div class="field">
-              <label for="c-contact-name">Nom du responsable / contact *</label>
+              <label for="c-contact-name" data-i18n="collab_contact_name_label">Nom du responsable / contact *</label>
               <input id="c-contact-name" name="contact_name" type="text" required minlength="3" maxlength="150">
             </div>
             <div class="field">
-              <label for="c-contact-email">E-mail officiel *</label>
+              <label for="c-contact-email" data-i18n="collab_contact_email_label">E-mail officiel *</label>
               <input id="c-contact-email" name="contact_email" type="email" required>
             </div>
             <div class="field">
-              <label for="c-phone">Téléphone (optionnel)</label>
+              <label for="c-phone" data-i18n="collab_phone_label">Téléphone (optionnel)</label>
               <input id="c-phone" name="contact_phone" type="tel" maxlength="30">
             </div>
             <div class="field">
-              <label for="c-dates">Période envisagée</label>
-              <input id="c-dates" name="proposed_dates" type="text" maxlength="150" placeholder="Ex : Mai 2027 (3 jours)">
+              <label for="c-dates" data-i18n="collab_dates_label">Période envisagée</label>
+              <input id="c-dates" name="proposed_dates" type="text" maxlength="150" data-i18n-placeholder="collab_dates_ph" placeholder="Ex : Mai 2027 (3 jours)">
             </div>
             <div class="field">
-              <label for="c-participants">Nombre estimé de participants / étudiants</label>
-              <input id="c-participants" name="expected_participants" type="number" min="1" max="50000" placeholder="Ex : 300">
+              <label for="c-participants" data-i18n="collab_participants_label">Nombre estimé de participants / étudiants</label>
+              <input id="c-participants" name="expected_participants" type="number" min="1" max="50000" data-i18n-placeholder="collab_participants_ph" placeholder="Ex : 300">
             </div>
             <div class="field">
-              <label for="c-prizes">Prix, lots ou contributions prévues</label>
-              <input id="c-prizes" name="prizes_or_contribution" type="text" maxlength="400" placeholder="Ex : Jury conjoint, trophées, financement 100 000 DZD">
+              <label for="c-prizes" data-i18n="collab_prizes_label">Prix, lots ou contributions prévues</label>
+              <input id="c-prizes" name="prizes_or_contribution" type="text" maxlength="400" data-i18n-placeholder="collab_prizes_ph" placeholder="Ex : Jury conjoint, trophées, financement 100 000 DZD">
             </div>
             <div class="field field-full">
-              <label for="c-desc">Description détaillée du projet et modalités *</label>
+              <label for="c-desc" data-i18n="collab_desc_label">Description détaillée du projet et modalités *</label>
               <textarea id="c-desc" name="description" required minlength="15" maxlength="4000"></textarea>
             </div>
             <div class="field field-full">
-              <label for="c-obj">Objectifs pédagogiques / scientifiques (optionnel)</label>
+              <label for="c-obj" data-i18n="collab_obj_label">Objectifs pédagogiques / scientifiques (optionnel)</label>
               <textarea id="c-obj" name="objectives" maxlength="2000"></textarea>
             </div>
           </div>
 
           <div id="collab-feedback"></div>
           <div class="row end">
-            <button type="submit" class="btn lg" id="collab-submit-btn">Envoyer la proposition à l'UBMA</button>
+            <button type="submit" class="btn lg" id="collab-submit-btn" data-i18n="collab_submit_btn">Envoyer la proposition à l'UBMA</button>
           </div>
         </form>
       </section>

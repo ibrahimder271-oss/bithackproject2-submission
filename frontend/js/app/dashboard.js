@@ -1,29 +1,30 @@
 import { api, formatDateRange, formatDateTime, formatMoney } from '../api.js';
-import { t, tl } from '../i18n.js';
+import { getLang, t, tl } from '../i18n.js';
 import { displayEventType, esc, eventStatusChip, formatErrorAlert, qs, qsa, toast } from '../ui.js';
 
 function renderConsolidatedSection(cons, eventTypes = []) {
   if (!cons) return '';
   const tot = cons.totals || {};
   const isN3 = cons.level === 'N3';
+  const lang = getLang();
   return `<section class="card stack">
     <div class="row between">
       <div>
-        <h2 class="mb-0">${esc(isN3 ? 'Tableau de bord consolidé — Rectorat (8 facultés)' : 'Tableau de bord consolidé — Faculté')}</h2>
-        <p class="small muted mb-0">${esc(isN3 ? 'Comparaison des facultés, conférences et budgets (TB-03)' : 'Suivi des manifestations des départements et laboratoires (TB-02)')}</p>
+        <h2 class="mb-0">${esc(isN3 ? t('dash_cons_n3') : t('dash_cons_n2'))}</h2>
+        <p class="small muted mb-0">${esc(isN3 ? t('dash_cons_n3_sub') : t('dash_cons_n2_sub'))}</p>
       </div>
     </div>
     <div class="grid-4">
-      <div class="card-soft"><div class="small muted">Manifestations</div><div class="metric-val">${tot.events || 0}</div></div>
-      <div class="card-soft"><div class="small muted">Soumissions</div><div class="metric-val">${tot.submissions || 0}</div></div>
-      <div class="card-soft"><div class="small muted">Participants (payés)</div><div class="metric-val">${tot.registrations || 0} (${tot.paid || 0})</div></div>
-      <div class="card-soft"><div class="small muted">Budgets alloués / Recettes</div><div class="small mono"><strong>${esc(formatMoney(tot.allocated_budget || 0))}</strong><br>${esc(formatMoney(tot.revenue || 0))}</div></div>
+      <div class="card-soft"><div class="small muted">${esc(t('dash_stat_events'))}</div><div class="metric-val">${tot.events || 0}</div></div>
+      <div class="card-soft"><div class="small muted">${esc(t('dash_stat_subs'))}</div><div class="metric-val">${tot.submissions || 0}</div></div>
+      <div class="card-soft"><div class="small muted">${esc(t('dash_stat_regs_paid'))}</div><div class="metric-val">${tot.registrations || 0} (${tot.paid || 0})</div></div>
+      <div class="card-soft"><div class="small muted">${esc(t('dash_stat_budget_rev'))}</div><div class="small mono"><strong>${esc(formatMoney(tot.allocated_budget || 0))}</strong><br>${esc(formatMoney(tot.revenue || 0))}</div></div>
     </div>
 
     ${isN3 && cons.faculties?.length ? `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Faculté</th><th>Manifestations</th><th>Nat / Int</th><th>Validées</th><th>Participants</th><th>Budget alloué</th><th>Recettes</th></tr></thead>
+          <thead><tr><th>${esc(t('dash_col_faculty'))}</th><th>${esc(t('dash_stat_events'))}</th><th>${esc(t('dash_col_nat_int'))}</th><th>${esc(t('dash_col_validated'))}</th><th>${esc(t('dash_col_participants'))}</th><th>${esc(t('dash_col_alloc_budget'))}</th><th>${esc(t('dash_col_revenue'))}</th></tr></thead>
           <tbody>
             ${cons.faculties.map((f) => `<tr>
               <td><strong>${esc(f.name)}</strong></td>
@@ -41,7 +42,7 @@ function renderConsolidatedSection(cons, eventTypes = []) {
     ${!isN3 && cons.breakdown?.length ? `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Entité (Département / Labo)</th><th>Type</th><th>Manifestations</th><th>Participants</th><th>Budget alloué</th></tr></thead>
+          <thead><tr><th>${esc(t('dash_col_entity'))}</th><th>${esc(t('type'))}</th><th>${esc(t('dash_stat_events'))}</th><th>${esc(t('dash_col_participants'))}</th><th>${esc(t('dash_col_alloc_budget'))}</th></tr></thead>
           <tbody>
             ${cons.breakdown.map((b) => `<tr>
               <td><strong>${esc(b.name)}</strong></td>
@@ -56,14 +57,14 @@ function renderConsolidatedSection(cons, eventTypes = []) {
 
     ${isN3 && eventTypes.length ? `
       <details>
-        <summary class="btn outline sm">Gérer les types d'événements et délais RG-14 (${eventTypes.length})</summary>
+        <summary class="btn outline sm">${esc(t('dash_manage_types', { n: eventTypes.length }))}</summary>
         <form id="n3-types-form" class="stack-sm mt-1">
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Type</th><th>Portée</th><th>Délai min (jours)</th><th>Actif</th></tr></thead>
+              <thead><tr><th>${esc(t('type'))}</th><th>${esc(t('evf_scope'))}</th><th>${esc(t('dash_col_min_days'))}</th><th>${esc(t('dash_col_active'))}</th></tr></thead>
               <tbody>
                 ${eventTypes.map((et) => `<tr class="et-row" data-code="${esc(et.code)}">
-                  <td><strong>${esc(et.label_fr)}</strong> <span class="mono small muted">(${esc(et.code)})</span></td>
+                  <td><strong>${esc(lang === 'en' && et.label_en ? et.label_en : et.label_fr)}</strong> <span class="mono small muted">(${esc(et.code)})</span></td>
                   <td><span class="chip">${esc(et.scope)}</span></td>
                   <td><input type="number" class="et-days w-xs" min="0" max="365" value="${et.min_lead_days}"></td>
                   <td><input type="checkbox" class="et-active w-auto" ${et.is_active ? 'checked' : ''}></td>
@@ -122,7 +123,7 @@ export async function renderDashboard({ session, container }) {
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Lot</th><th>${esc(t('verify_event'))}</th><th>Demandes / Montant</th><th>${esc(t('status'))}</th><th class="text-right">${esc(t('action'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('dash_batch_col'))}</th><th>${esc(t('verify_event'))}</th><th>${esc(t('dash_batch_req_amt'))}</th><th>${esc(t('status'))}</th><th class="text-right">${esc(t('action'))}</th></tr></thead>
               <tbody>
                 ${pendingBatches.map((b) => `<tr>
                   <td><strong class="mono">${esc(b.batch_code)}</strong><div class="small muted">${esc(b.title)}</div></td>
@@ -149,7 +150,7 @@ export async function renderDashboard({ session, container }) {
                 ${pendingValidation.map((ev) => `<tr>
                   <td>
                     <strong>${esc(ev.title)}</strong>
-                    <div class="small muted">${esc(ev.entity_name)} ${ev.has_overlap ? '<span class="chip warn">Chevauchement faculté (RG-15)</span>' : ''}</div>
+                    <div class="small muted">${esc(ev.entity_name)} ${ev.has_overlap ? `<span class="chip warn">${esc(t('dash_overlap_rg15'))}</span>` : ''}</div>
                   </td>
                   <td>${esc(ev.organizer_name)}</td>
                   <td>${eventStatusChip(ev.status)}</td>
@@ -196,7 +197,7 @@ export async function renderDashboard({ session, container }) {
                 ${listEvents.map((ev) => `<tr>
                   <td>
                     <strong>${esc(ev.title)}</strong>
-                    <div class="small muted">${esc(ev.entity_name)} · ${esc(ev.organizer_name)} ${ev.has_overlap ? '<span class="chip warn">Chevauchement RG-15</span>' : ''}</div>
+                    <div class="small muted">${esc(ev.entity_name)} · ${esc(ev.organizer_name)} ${ev.has_overlap ? `<span class="chip warn">${esc(t('dash_overlap_rg15_short'))}</span>` : ''}</div>
                   </td>
                   <td>${esc(displayEventType(ev))}</td>
                   <td>${eventStatusChip(ev.status)}</td>
@@ -216,27 +217,27 @@ export async function renderDashboard({ session, container }) {
         <section class="card stack-sm">
           <div class="row between">
             <div>
-              <h2 class="mb-0">Collaborations inter-universitaires &amp; Compétitions proposées</h2>
-              <p class="small muted mb-0">Demandes externes soumises par d'autres universités, laboratoires ou clubs étudiants.</p>
+              <h2 class="mb-0">${esc(t('dash_collab_title'))}</h2>
+              <p class="small muted mb-0">${esc(t('dash_collab_sub'))}</p>
             </div>
-            <span class="chip warn">${pendingCollabs.length} en attente</span>
+            <span class="chip warn">${esc(t('dash_pending_wait', { n: pendingCollabs.length }))}</span>
           </div>
           <div class="stack-sm">
             ${pendingCollabs.map((c) => `<div class="card-soft stack-sm collab-item" data-cid="${c.id}">
               <div class="row between">
                 <div>
                   <strong>${esc(c.title)}</strong>
-                  <div class="small muted">${esc(c.organization_name)}${c.city_country ? ` · ${esc(c.city_country)}` : ''} · Contact : ${esc(c.contact_name)} (${esc(c.contact_email)})</div>
+                  <div class="small muted">${esc(c.organization_name)}${c.city_country ? ` · ${esc(c.city_country)}` : ''} · ${esc(c.contact_name)} (${esc(c.contact_email)})</div>
                 </div>
-                <span class="chip info">${esc(c.kind)}</span>
+                <span class="chip info">${esc(tl('collabKind', c.kind))}</span>
               </div>
               <p class="small mb-0">${esc(c.description)}</p>
-              ${c.prizes_or_contribution ? `<div class="small"><strong>Prix / Contributions :</strong> ${esc(c.prizes_or_contribution)}</div>` : ''}
+              ${c.prizes_or_contribution ? `<div class="small"><strong>${esc(t('dash_collab_prizes'))}</strong> ${esc(c.prizes_or_contribution)}</div>` : ''}
               <div class="row between">
-                <label class="row small"><input type="checkbox" class="collab-draft-cb w-auto" checked> <span>Créer aussi un brouillon d'événement collaboratif à l'approbation</span></label>
+                <label class="row small"><input type="checkbox" class="collab-draft-cb w-auto" checked> <span>${esc(t('dash_collab_create_draft'))}</span></label>
                 <div class="row">
-                  <button type="button" class="btn secondary sm collab-review-btn" data-status="approved">Approuver</button>
-                  <button type="button" class="btn danger sm collab-review-btn" data-status="rejected">Refuser</button>
+                  <button type="button" class="btn secondary sm collab-review-btn" data-status="approved">${esc(t('dash_approve'))}</button>
+                  <button type="button" class="btn danger sm collab-review-btn" data-status="rejected">${esc(t('dash_reject'))}</button>
                 </div>
               </div>
             </div>`).join('')}
@@ -295,7 +296,7 @@ export async function renderDashboard({ session, container }) {
               create_event_draft: btn.dataset.status === 'approved' ? createDraft : false,
             },
           });
-          toast(`Collaboration ${btn.dataset.status === 'approved' ? 'approuvée' : 'refusée'}`, 'ok');
+          toast(t(btn.dataset.status === 'approved' ? 'dash_collab_approved_toast' : 'dash_collab_rejected_toast'), 'ok');
           if (out.linked_event_id) {
             window.location.hash = `#/events/${out.linked_event_id}`;
           } else {

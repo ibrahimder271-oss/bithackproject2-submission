@@ -10,11 +10,11 @@ CREATE DATABASE IF NOT EXISTS r6_manifestations
 USE r6_manifestations;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS mock_asjp_records, mock_bib_records, mock_r13_reservations, mock_r13_rooms,
-  participant_requests, request_batches,
+DROP TABLE IF EXISTS participant_requests, request_batches, event_collaborators,
+  mock_asjp_records, mock_bib_records, mock_r13_reservations, mock_r13_rooms,
   collaborations, event_surveys, event_partners,
   accommodation_bookings, accommodation_offers, notifications, audit_log, generated_documents,
-  webhook_events, payment_attempts, registrations, event_fees, invited_speakers, program_items, program_sessions,
+  webhook_events, payment_attempt_items, payment_attempts, registrations, event_fees, invited_speakers, program_items, program_sessions,
   review_scores, review_assignments, review_criteria, submission_files, submission_authors,
   submissions, committee_members, themes, event_validations, events, university_calendar, event_types, users, entities;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -75,9 +75,9 @@ CREATE TABLE users (
   role               ENUM('A1','A2','A3','N1','N2','N3','N4','EXT') NOT NULL,
   institution        VARCHAR(200) NOT NULL,
   specialty          VARCHAR(250) NULL,
-  academic_title     VARCHAR(200) NULL,
+  academic_title     VARCHAR(180) NULL,
   lab_unit           VARCHAR(200) NULL,
-  cv_json            LONGTEXT NULL,
+  cv_json            MEDIUMTEXT NULL,
   entity_id          INT UNSIGNED NULL,
   is_active          TINYINT(1) NOT NULL DEFAULT 1,
   token_version      INT UNSIGNED NOT NULL DEFAULT 0, -- incrémenté à la déconnexion : invalide les JWT émis
@@ -381,9 +381,10 @@ CREATE TABLE event_fees (
 -- Inscriptions (IN-01 … IN-06, RG-12, RG-16). UNIQUE(event_id,email) : jamais de doublon.
 CREATE TABLE registrations (
   id                 INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  event_id           INT UNSIGNED NOT NULL,
-  user_id            INT UNSIGNED NULL,
-  category           ENUM('presenter','listener','student','speaker','volunteer') NOT NULL,
+  event_id                      INT UNSIGNED NOT NULL,
+  user_id                       INT UNSIGNED NULL,
+  sponsored_by_registration_id  INT UNSIGNED NULL,
+  category                      ENUM('presenter','listener','student','speaker','volunteer') NOT NULL,
   attendance_mode    ENUM('presential','online') NOT NULL DEFAULT 'presential',
   full_name          VARCHAR(150) NOT NULL,
   email              VARCHAR(190) NOT NULL,
@@ -413,6 +414,7 @@ CREATE TABLE registrations (
   INDEX idx_registration_user (user_id),
   CONSTRAINT fk_reg_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
   CONSTRAINT fk_reg_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_reg_sponsor FOREIGN KEY (sponsored_by_registration_id) REFERENCES registrations(id) ON DELETE SET NULL,
   CONSTRAINT fk_reg_checker FOREIGN KEY (checked_in_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -430,6 +432,17 @@ CREATE TABLE payment_attempts (
   UNIQUE KEY uq_payment_ref (transaction_ref),
   INDEX idx_payment_registration (registration_id, status),
   CONSTRAINT fk_payment_registration FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Détail des bénéficiaires d'une tentative de paiement (soi-même et/ou tiers parrainés)
+CREATE TABLE payment_attempt_items (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  attempt_id       INT UNSIGNED NOT NULL,
+  registration_id  INT UNSIGNED NOT NULL,
+  amount           DECIMAL(10,2) NOT NULL,
+  UNIQUE KEY uq_attempt_reg (attempt_id, registration_id),
+  CONSTRAINT fk_pai_attempt FOREIGN KEY (attempt_id) REFERENCES payment_attempts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pai_reg FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Webhooks reçus : la contrainte UNIQUE garantit l'idempotence.
@@ -574,48 +587,28 @@ CREATE TABLE collaborations (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================
---  Systèmes externes SIMULÉS (mocks) — R13 salles, BIB, ASJP/CERIST
+--  Extension 1 : Collaborateurs délégués par l'organisateur
 -- =====================================================================
-CREATE TABLE mock_r13_rooms (
-  code      VARCHAR(30) PRIMARY KEY,
-  name      VARCHAR(150) NOT NULL,
-  building  VARCHAR(150) NOT NULL,
-  capacity  SMALLINT UNSIGNED NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE mock_r13_reservations (
-  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  reference   VARCHAR(40) NOT NULL,
-  room_code   VARCHAR(30) NOT NULL,
-  start_date  DATE NOT NULL,
-  end_date    DATE NOT NULL,
-  holder      VARCHAR(200) NOT NULL,
-  created_at  DATETIME NOT NULL,
-  UNIQUE KEY uq_r13_ref (reference),
-  INDEX idx_r13_room_dates (room_code, start_date, end_date),
-  CONSTRAINT fk_r13_room FOREIGN KEY (room_code) REFERENCES mock_r13_rooms(code) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE mock_bib_records (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  reference    VARCHAR(80) NOT NULL,
-  title        VARCHAR(300) NOT NULL,
-  metadata     TEXT NOT NULL,
-  created_at   DATETIME NOT NULL,
-  UNIQUE KEY uq_bib_ref (reference)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE mock_asjp_records (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  doi          VARCHAR(80) NOT NULL,
-  title        VARCHAR(300) NOT NULL,
-  metadata     TEXT NOT NULL,
-  created_at   DATETIME NOT NULL,
-  UNIQUE KEY uq_asjp_doi (doi)
+CREATE TABLE event_collaborators (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id        INT UNSIGNED NOT NULL,
+  user_id         INT UNSIGNED NOT NULL,
+  collab_role     ENUM('co_organizer','request_coordinator','logistics_coordinator','scientific_secretary') NOT NULL,
+  can_edit_event  TINYINT(1) NOT NULL DEFAULT 0,
+  can_triage_req  TINYINT(1) NOT NULL DEFAULT 0,
+  can_ai_assist   TINYINT(1) NOT NULL DEFAULT 0,
+  can_logistics   TINYINT(1) NOT NULL DEFAULT 0,
+  invited_by      INT UNSIGNED NOT NULL,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_event_collab (event_id, user_id),
+  INDEX idx_collab_user (user_id),
+  CONSTRAINT fk_ev_collab_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ev_collab_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ev_collab_inviter FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================
---  Demandes des participants, tri IA et lots d'approbation N2 → N3
+--  Extensions 2 & 3 : Demandes des participants, tri IA et lots N2/N3
 -- =====================================================================
 CREATE TABLE request_batches (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -681,4 +674,45 @@ CREATE TABLE participant_requests (
   CONSTRAINT fk_req_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_req_batch FOREIGN KEY (batch_id) REFERENCES request_batches(id) ON DELETE SET NULL,
   CONSTRAINT fk_req_resolver FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =====================================================================
+--  Systèmes externes SIMULÉS (mocks) — R13 salles, BIB, ASJP/CERIST
+-- =====================================================================
+CREATE TABLE mock_r13_rooms (
+  code      VARCHAR(30) PRIMARY KEY,
+  name      VARCHAR(150) NOT NULL,
+  building  VARCHAR(150) NOT NULL,
+  capacity  SMALLINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE mock_r13_reservations (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  reference   VARCHAR(40) NOT NULL,
+  room_code   VARCHAR(30) NOT NULL,
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  holder      VARCHAR(200) NOT NULL,
+  created_at  DATETIME NOT NULL,
+  UNIQUE KEY uq_r13_ref (reference),
+  INDEX idx_r13_room_dates (room_code, start_date, end_date),
+  CONSTRAINT fk_r13_room FOREIGN KEY (room_code) REFERENCES mock_r13_rooms(code) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE mock_bib_records (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  reference    VARCHAR(80) NOT NULL,
+  title        VARCHAR(300) NOT NULL,
+  metadata     TEXT NOT NULL,
+  created_at   DATETIME NOT NULL,
+  UNIQUE KEY uq_bib_ref (reference)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE mock_asjp_records (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  doi          VARCHAR(80) NOT NULL,
+  title        VARCHAR(300) NOT NULL,
+  metadata     TEXT NOT NULL,
+  created_at   DATETIME NOT NULL,
+  UNIQUE KEY uq_asjp_doi (doi)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

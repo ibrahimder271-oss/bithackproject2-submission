@@ -48,13 +48,8 @@ function renderEventHtml(ev, accommodation) {
     : '<p class="muted">Le programme sera publié à partir des communications acceptées.</p>';
 
   const committeeHtml = ev.committee.length
-    ? `<ul class="list-plain">${ev.committee.map((m) => {
-        const nameHtml = m.committee === 'scientific' && m.user_id
-          ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>`
-          : `<strong>${esc(m.full_name)}</strong>`;
-        return `
-      <li>${nameHtml} — <span class="muted">${esc(m.affiliation)}</span>${m.role === 'chair' ? ' <span class="chip brand">Président(e)</span>' : ''}</li>`;
-      }).join('')}</ul>`
+    ? `<ul class="list-plain">${ev.committee.map((m) => `
+      <li>${m.user_id ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>` : `<strong>${esc(m.full_name)}</strong>`} — <span class="muted">${esc(m.affiliation)}</span>${m.role === 'chair' ? ' <span class="chip brand">Président(e)</span>' : ''}</li>`).join('')}</ul>`
     : '<p class="muted">—</p>';
 
   const feesHtml = ['presenter', 'listener', 'student']
@@ -118,7 +113,7 @@ function renderEventHtml(ev, accommodation) {
         <span>${esc(ev.entity_name)}</span>
       </div>
       <div class="actions">
-        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
+        ${regOpen ? `<a class="btn navy" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
         ${cfpStatus === 'open' ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">Soumettre une communication</a>` : ''}
       </div>
     </div>
@@ -163,7 +158,7 @@ function renderEventHtml(ev, accommodation) {
         ${partnersHtml}
         ${accommodationHtml}
         ${publicationsHtml}
-        ${regOpen ? `<a class="btn lg block" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
+        ${regOpen ? `<a class="btn navy lg block" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
         <p class="small muted">Organisation : ${esc(ev.organizer_name)}</p>
       </aside>
     </div>

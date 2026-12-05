@@ -63,9 +63,11 @@ async function userEntity(user) {
 /** Calcule tous les droits d'un utilisateur sur un événement */
 export async function eventAccess(user, event) {
   const access = {
-    read: false, manage: false, validateN1: false, validateN2: false, validateN3: false,
+    read: false, manage: false, managePrimary: false,
+    validateN1: false, validateN2: false, validateN3: false,
+    batchValidateN2: false, batchValidateN3: false,
     chair: false, reviewer: false, logistics: false, finance: false, registrationsRead: false,
-    requestsRead: false, requestsTriage: false, aiTriage: false, batchValidateN2: false, batchValidateN3: false,
+    requestsRead: false, requestsTriage: false, aiTriage: false, collaboratorRole: null,
   };
   if (!user || !event) return access;
 
@@ -77,14 +79,14 @@ export async function eventAccess(user, event) {
 
   if (isOrganizer) {
     Object.assign(access, {
-      read: true, manage: true, registrationsRead: true, logistics: true, finance: true,
+      read: true, manage: true, managePrimary: true, registrationsRead: true, logistics: true, finance: true,
       requestsRead: true, requestsTriage: true, aiTriage: true,
     });
   }
 
   if (user.role === 'N4' && ue && ue.id === event.entity_id) {
     Object.assign(access, {
-      read: true, manage: true, registrationsRead: true, logistics: true, finance: true,
+      read: true, manage: true, managePrimary: true, registrationsRead: true, logistics: true, finance: true,
       requestsRead: true, requestsTriage: true, aiTriage: true,
       validateN1: event.status === 'submitted' && circuit.includes('N1_N4'),
     });
@@ -93,7 +95,7 @@ export async function eventAccess(user, event) {
     const deptId = ue.type === 'department' ? ue.id : ue.department_id;
     if (deptId && (deptId === event.entity_department_id || deptId === event.entity_id)) {
       Object.assign(access, {
-        read: true, registrationsRead: true, requestsRead: true, aiTriage: true,
+        read: true, registrationsRead: true, requestsRead: true,
         validateN1: event.status === 'submitted' && circuit.includes('N1_N4'),
       });
     }
@@ -102,19 +104,35 @@ export async function eventAccess(user, event) {
     const facultyId = ue.type === 'faculty' ? ue.id : ue.faculty_id;
     if (facultyId && facultyId === event.entity_faculty_id) {
       Object.assign(access, {
-        read: true, registrationsRead: true, requestsRead: true, aiTriage: true, batchValidateN2: true,
+        read: true, registrationsRead: true, requestsRead: true,
         validateN2: event.status === 'n1_approved' && circuit.includes('N2'),
+        batchValidateN2: true,
       });
     }
   }
   if (user.role === 'N3' && notDraft) {
     Object.assign(access, {
-      read: true, registrationsRead: true, requestsRead: true, aiTriage: true, batchValidateN3: true,
+      read: true, registrationsRead: true, requestsRead: true,
       validateN3: event.status === 'n2_approved' && circuit.includes('N3'),
+      batchValidateN3: true,
     });
   }
   if (user.role === 'A3' && published) {
     Object.assign(access, { read: true, registrationsRead: true, logistics: true });
+  }
+
+  const collab = await one(
+    `SELECT collab_role, can_edit_event, can_triage_req, can_ai_assist, can_logistics
+       FROM event_collaborators WHERE event_id = ? AND user_id = ?`,
+    [event.id, user.id],
+  );
+  if (collab) {
+    access.read = true;
+    access.collaboratorRole = collab.collab_role;
+    if (collab.can_edit_event) access.manage = true;
+    if (collab.can_logistics) { access.logistics = true; access.registrationsRead = true; }
+    if (collab.can_triage_req) { access.requestsRead = true; access.requestsTriage = true; access.registrationsRead = true; }
+    if (collab.can_ai_assist) { access.aiTriage = true; access.requestsRead = true; }
   }
 
   const memberships = await query(
@@ -124,13 +142,13 @@ export async function eventAccess(user, event) {
   for (const m of memberships) {
     if (m.committee === 'scientific' && notDraft) {
       access.read = true;
-      if (m.role === 'chair') Object.assign(access, { chair: true, requestsRead: true, aiTriage: true });
+      if (m.role === 'chair') { access.chair = true; access.aiTriage = true; }
       if (m.role === 'reviewer') access.reviewer = true;
     } else if (m.committee === 'organization' && notDraft) {
       access.read = true;
       if (m.role === 'org_chair') Object.assign(access, { manage: true, registrationsRead: true, logistics: true, finance: true, requestsRead: true, requestsTriage: true, aiTriage: true });
       if (m.role === 'treasurer') Object.assign(access, { registrationsRead: true, finance: true, requestsRead: true });
-      if (m.role === 'logistics') Object.assign(access, { logistics: true, registrationsRead: true, requestsRead: true });
+      if (m.role === 'logistics') Object.assign(access, { logistics: true, registrationsRead: true });
       if (m.role === 'volunteer') Object.assign(access, { logistics: true });
       if (m.role === 'communication') access.editPublic = true;
     }
@@ -167,6 +185,9 @@ export async function visibleEvents(user) {
   const params = [user.id];
 
   where.push("e.id IN (SELECT event_id FROM committee_members WHERE user_id = ?) AND e.status <> 'draft'");
+  params.push(user.id);
+
+  where.push('e.id IN (SELECT event_id FROM event_collaborators WHERE user_id = ?)');
   params.push(user.id);
 
   if (user.role === 'N4' && ue) { where.push('e.entity_id = ?'); params.push(ue.id); }

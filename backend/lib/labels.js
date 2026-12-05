@@ -66,6 +66,13 @@ export const DOC_LABELS = {
   award_attestation: 'Certificat de distinction (Prix)',
 };
 
+export const COLLAB_ROLE_LABELS = {
+  co_organizer: 'Co-organisateur',
+  request_coordinator: 'Chargé des demandes & participants',
+  logistics_coordinator: 'Coordinateur logistique & accueil',
+  scientific_secretary: 'Secrétaire scientifique',
+};
+
 export const REQUEST_TYPE_LABELS = {
   fee_waiver: "Exonération / bourse d'inscription",
   accommodation_grant: 'Hébergement en résidence universitaire',

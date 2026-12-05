@@ -7,7 +7,6 @@ import { issuePaymentDocuments } from './registrations.js';
 import { generateBatchExecutiveSummary, scoreParticipantRequest } from './ai.js';
 
 const DIRECT_RESOLVABLE_TYPES = new Set(['certificate_rectification']);
-const REQ_CATEGORIES = new Set(['presenter', 'listener', 'student']);
 
 export function requestRequiresDeanDirector(requestType) {
   return !DIRECT_RESOLVABLE_TYPES.has(requestType);
@@ -18,8 +17,7 @@ export async function submitParticipantRequest(event, data, { user = null, reg =
   const fullName = reg?.full_name || user?.full_name || data.full_name;
   const email = reg?.email || user?.email || data.email;
   const institution = reg?.institution || user?.institution || data.institution;
-  const rawCat = reg?.category || data.category || 'listener';
-  const category = REQ_CATEGORIES.has(rawCat) ? rawCat : 'listener';
+  const category = reg?.category || data.category || 'listener';
 
   if (!fullName || !email || !institution) {
     throw badRequest('Nom complet, e-mail et établissement sont obligatoires.');
@@ -61,12 +59,12 @@ export async function submitParticipantRequest(event, data, { user = null, reg =
     ip,
   });
 
-  // Notification organisateur + comité d'organisation habilité (org_chair / treasurer)
+  // Notification organisateur + collaborateurs chargés des demandes
   const staff = await query(
     `SELECT DISTINCT user_id FROM (
        SELECT organizer_id AS user_id FROM events WHERE id = ?
        UNION
-       SELECT user_id FROM committee_members WHERE event_id = ? AND committee = 'organization' AND role IN ('org_chair','treasurer')
+       SELECT user_id FROM event_collaborators WHERE event_id = ? AND can_triage_req = 1
      ) t`,
     [event.id, event.id],
   );
@@ -82,7 +80,7 @@ export async function submitParticipantRequest(event, data, { user = null, reg =
   return { id: res.insertId, status: 'pending', requires_dean_director: Boolean(requiresDeanDirector) };
 }
 
-/** Vue complète des demandes & lots d'un événement pour organisateur / comité / N2 / N3 */
+/** Vue complète des demandes & lots d'un événement pour organisateur / collaborateurs / N2 / N3 */
 export async function listEventRequests(eventId) {
   const [requests, batches] = await Promise.all([
     query(
@@ -140,7 +138,7 @@ export async function runAiTriage(event, user, { applyDirect = false } = {}, ip 
     query(
       `SELECT LOWER(sa.email) AS email, s.status
          FROM submission_authors sa JOIN submissions s ON s.id = sa.submission_id
-        WHERE s.event_id = ? AND s.status <> 'withdrawn'`,
+        WHERE s.event_id = ?`,
       [event.id],
     ),
     query(
@@ -242,7 +240,7 @@ export async function runAiTriage(event, user, { applyDirect = false } = {}, ip 
   return { analyzed: candidates.length, direct_resolved: directResolved, ready_for_batch: readyForBatch, waitlisted, rejected };
 }
 
-/** Traitement unitaire direct par l'organisateur (bloqué si approbation requiert Doyen + Directeur) */
+/** Traitement unitaire direct par l'organisateur / collaborateur (bloqué si approbation requiert Doyen + Directeur) */
 export async function decideSingleRequest(event, requestId, user, { decision, note = null }, ip = null) {
   const req = await one('SELECT * FROM participant_requests WHERE id = ? AND event_id = ?', [requestId, event.id]);
   if (!req) throw notFound('Demande introuvable.');
@@ -283,6 +281,7 @@ export async function decideSingleRequest(event, requestId, user, { decision, no
 export async function createAndSubmitBatch(event, user, data, ip = null) {
   let selected = [];
   if (data.auto_select_ai) {
+    // Assure que les demandes en attente sont d'abord scorées si pas encore triées
     await runAiTriage(event, user, { applyDirect: false }, ip);
     const poolRows = await query(
       `SELECT * FROM participant_requests
@@ -318,6 +317,7 @@ export async function createAndSubmitBatch(event, user, data, ip = null) {
   const totalAmount = selected.reduce((s, r) => s + Number(r.requested_amount || 0), 0);
   const aiSummary = generateBatchExecutiveSummary(event, selected);
   const initialStatus = data.submit_to_dean ? 'pending_n2' : 'draft';
+  const reqStatus = data.submit_to_dean ? 'in_batch' : 'in_batch';
   const now = nowSql();
 
   const created = await tx(async (conn) => {
@@ -334,8 +334,8 @@ export async function createAndSubmitBatch(event, user, data, ip = null) {
     const batchId = res.insertId;
     const selIds = selected.map((s) => s.id);
     await exec(
-      `UPDATE participant_requests SET batch_id = ?, status = 'in_batch' WHERE id IN (${placeholders(selIds)})`,
-      [batchId, ...selIds],
+      `UPDATE participant_requests SET batch_id = ?, status = ? WHERE id IN (${placeholders(selIds)})`,
+      [batchId, reqStatus, ...selIds],
       conn,
     );
     await audit({
@@ -464,6 +464,7 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
       }
       finalItems = kept;
     } else {
+      // Approbation finale N3 : exécution transactionnelle en masse !
       const budgetCode = data.budget_code || event.budget_code;
       await exec(
         `UPDATE request_batches
@@ -484,7 +485,7 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
         );
       }
 
-      // Répercussion automatique sur les inscriptions pending_payment (respecte RG-10 : n'outrepasse pas waitlisted)
+      // Répercussion automatique sur les inscriptions liées pour exonérations approuvées
       for (const req of kept) {
         if (req.request_type === 'fee_waiver' && req.registration_id) {
           const reg = await one('SELECT * FROM registrations WHERE id = ? FOR UPDATE', [req.registration_id], conn);
@@ -524,10 +525,12 @@ export async function validateRequestBatch(event, batchId, user, access, data, i
     }, conn);
   });
 
+  // Génération des reçus/badges après commit si exonération totale validée
   for (const regId of regsToIssueDocs) {
     try { await issuePaymentDocuments(regId); } catch { /* best effort */ }
   }
 
+  // Notifications
   if (level === 'N2' && data.decision === 'approved') {
     const rectors = await query("SELECT id FROM users WHERE role = 'N3' AND is_active = 1");
     for (const r of rectors) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateBatchExecutiveSummary, scoreParticipantRequest, draftEventValidationBrief } from '../../lib/ai.js';
-import { participantRequestSchema, batchCreateSchema, batchValidateSchema } from '../../lib/validation.js';
+import { collaboratorSchema, participantRequestSchema, batchCreateSchema, payInitSchema } from '../../lib/validation.js';
 import { requestRequiresDeanDirector } from '../../lib/requests.js';
 
 test('Demandes administratives simples → traitement direct ; financières/quota → Doyen + Directeur', () => {
@@ -71,17 +71,18 @@ test('Synthèse exécutive IA de lot haute volumétrie et brouillon N2/N3', () =
   );
   assert.match(summary, /2 demande\(s\)/);
   assert.match(summary, /2 établissement\(s\)/);
-  assert.match(summary, /6 000,00 DZD|6\u202f000,00 DZD/);
+  assert.match(summary, /6 000,00 DZD|6 000,00 DZD/);
 
-  const brief = draftEventValidationBrief(
-    { title: 'CNIA 2027', entity_name: 'UBMA', objectives: 'Ok', room_code: 'AMPHI-A', estimated_budget: 200000 },
-    { submissions: 12, registrations: 30 },
-  );
+  const brief = draftEventValidationBrief({ title: 'CNIA 2027', entity_name: 'UBMA', objectives: 'Ok', room_code: 'AMPHI-A', estimated_budget: 200000 }, { submissions: 12, registrations: 30 });
   assert.equal(brief.readiness_score, 92);
   assert.ok(brief.suggested_n2_opinion.includes('CNIA 2027'));
 });
 
-test('Validation Zod stricte des demandes participants et lots N2/N3', () => {
+test('Validation Zod stricte des collaborateurs, demandes participants et lots', () => {
+  const col = collaboratorSchema.parse({ email: 'User@Univ-Annaba.DZ', collab_role: 'request_coordinator' });
+  assert.equal(col.email, 'user@univ-annaba.dz');
+  assert.throws(() => collaboratorSchema.parse({ email: 'a@b.dz', collab_role: 'hacker' }));
+
   const req = participantRequestSchema.parse({
     request_type: 'fee_waiver',
     subject: 'Bourse doctorant',
@@ -93,6 +94,6 @@ test('Validation Zod stricte des demandes participants et lots N2/N3', () => {
   const batch = batchCreateSchema.parse({ title: 'Lot 1', auto_select_ai: true });
   assert.equal(batch.submit_to_dean, true);
 
-  const bVal = batchValidateSchema.parse({ decision: 'approved', opinion: 'Avis favorable N2/N3 pour ce lot.' });
-  assert.equal(bVal.decision, 'approved');
+  const payBundle = payInitSchema.parse({ gateway: 'CIB', target_registration_ids: [1, 2] });
+  assert.deepEqual(payBundle.target_registration_ids, [1, 2]);
 });

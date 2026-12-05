@@ -40,12 +40,8 @@ function renderPublicEvent(ev) {
     : `<p class="muted">${esc(t('ev_program_empty'))}</p>`;
 
   const committeeHtml = ev.committee?.length
-    ? `<ul class="list-plain">${ev.committee.map((m) => {
-        const nameHtml = m.committee === 'scientific' && m.user_id
-          ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>`
-          : `<strong>${esc(m.full_name)}</strong>`;
-        return `<li>${nameHtml} — <span class="muted">${esc(m.affiliation)}</span> <span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span></li>`;
-      }).join('')}</ul>`
+    ? `<ul class="list-plain">${ev.committee.map((m) => `
+        <li>${m.user_id ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>` : `<strong>${esc(m.full_name)}</strong>`} — <span class="muted">${esc(m.affiliation)}</span> <span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span></li>`).join('')}</ul>`
     : `<p class="muted">${esc(t('none'))}</p>`;
 
   const feesHtml = ['presenter', 'listener', 'student'].map((cat) => {
@@ -137,7 +133,7 @@ function renderPublicEvent(ev) {
         <span>${esc(ev.entity_name)}</span>
       </div>
       <div class="actions">
-        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+        ${regOpen ? `<a class="btn navy" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
         ${cfpOpen ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">${esc(t('ev_submit_btn'))}</a>` : ''}
       </div>
     </div>
@@ -178,7 +174,7 @@ function renderPublicEvent(ev) {
         ${partnersHtml}
         ${accHtml}
         ${pubHtml}
-        ${regOpen ? `<a class="btn lg block" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+        ${regOpen ? `<a class="btn navy lg block" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
         ${ev.organizer_name ? `<p class="small muted">${esc(t('ev_organizer'))} : ${esc(ev.organizer_name)}</p>` : ''}
       </aside>
     </div>

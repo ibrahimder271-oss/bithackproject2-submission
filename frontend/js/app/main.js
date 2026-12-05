@@ -50,8 +50,12 @@ async function dispatch() {
     await renderDashboard(ctx);
   } else if (route === '/events/new') {
     await renderEventForm(ctx);
-  } else if ((m = route.match(/^\/events\/(\d+)\/(submissions|requests|committee|closure|validate|registrations|program)$/))) {
-    await renderEventDetail(ctx, Number(m[1]), m[2]);
+  } else if ((m = route.match(/^\/events\/(\d+)\/submissions$/))) {
+    await renderEventDetail(ctx, Number(m[1]), 'submissions');
+  } else if ((m = route.match(/^\/events\/(\d+)\/requests$/))) {
+    await renderEventDetail(ctx, Number(m[1]), 'requests');
+  } else if ((m = route.match(/^\/events\/(\d+)\/collaborators$/))) {
+    await renderEventDetail(ctx, Number(m[1]), 'collaborators');
   } else if ((m = route.match(/^\/events\/(\d+)$/))) {
     await renderEventDetail(ctx, Number(m[1]));
   } else if ((m = route.match(/^\/submit\/([^/]+)$/))) {
@@ -82,7 +86,10 @@ async function boot() {
     return;
   }
   window.addEventListener('hashchange', dispatch);
-  onLangChange(() => dispatch());
+  onLangChange(() => {
+    translateStaticDom();
+    dispatch();
+  });
   await dispatch();
 }
 

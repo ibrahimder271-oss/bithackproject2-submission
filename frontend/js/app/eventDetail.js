@@ -14,7 +14,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
       const data = await api(`/api/events/${eventId}`);
       const {
         event: ev, themes, fees, criteria, accommodation, speakers = [], partners = [], survey = null,
-        validations, committee, counts, circuit = [], warnings = {}, timeline, w4_timeline: w4, log, access,
+        validations, committee, collaborators = [], counts, circuit = [], warnings = {}, timeline, w4_timeline: w4, log, access,
       } = data;
 
       const canEdit = access.manage && ['draft', 'returned', 'validated'].includes(ev.status);
@@ -22,6 +22,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
       const canSeeSubmissions = (access.chair || access.manage) && ['validated', 'closed'].includes(ev.status);
       const canEditProgram = (access.manage || access.chair) && ['validated', 'closed'].includes(ev.status);
       const canManageCommittee = access.manage && ['validated', 'n2_approved', 'n1_approved', 'submitted', 'draft', 'returned'].includes(ev.status);
+      const canSeeCollaborators = access.managePrimary || access.manage || access.collaboratorRole || (collaborators.length > 0 && (access.validateN2 || access.validateN3 || ['N1', 'N2', 'N3', 'N4'].includes(session.user.role)));
       const canSeeRequests = access.requestsRead || access.requestsTriage || access.aiTriage || access.batchValidateN2 || access.batchValidateN3 || access.manage;
 
       if (!activeTab) {
@@ -39,6 +40,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
         ...(canEdit ? [{ id: 'edit', label: t('evd_tab_edit') }] : []),
         ...(canValidate ? [{ id: 'validate', label: valLabel }] : []),
         ...(access.manage || access.chair ? [{ id: 'committee', label: t('evd_tab_committee', { n: committee.length }) }] : []),
+        ...(canSeeCollaborators ? [{ id: 'collaborators', label: t('evd_tab_collaborators', { n: collaborators.length }) }] : []),
         ...(canSeeRequests ? [{ id: 'requests', label: t('evd_tab_requests', { n: counts?.pending_requests ?? counts?.total_requests ?? 0 }) }] : []),
         ...(canSeeSubmissions ? [{ id: 'submissions', label: t('evd_tab_submissions', { n: counts?.submissions || 0 }) }] : []),
         ...(canEditProgram ? [{ id: 'program', label: t('evd_tab_program') }] : []),
@@ -270,7 +272,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
                 <thead><tr><th>${esc(t('full_name'))}</th><th>Comité</th><th>${esc(t('role_label'))}</th><th>${esc(t('institution'))}</th><th>${esc(t('status'))}</th>${canManageCommittee ? '<th></th>' : ''}</tr></thead>
                 <tbody>
                   ${committee.map((m) => `<tr>
-                    <td>${m.committee === 'scientific' && m.user_id ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" target="_blank" rel="noopener" class="committee-link"><strong>${esc(m.full_name)}</strong></a>` : `<strong>${esc(m.full_name)}</strong>`}${m.email ? `<div class="mono small muted">${esc(m.email)}</div>` : ''}</td>
+                    <td>${m.user_id ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" target="_blank" rel="noopener" class="committee-link"><strong>${esc(m.full_name)}</strong></a>` : `<strong>${esc(m.full_name)}</strong>`}${m.email ? `<div class="mono small muted">${esc(m.email)}</div>` : ''}</td>
                     <td class="small">${esc(m.committee === 'organization' ? 'Organisation' : 'Scientifique')}</td>
                     <td><span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span>${m.specialty ? `<div class="small muted mt-1">${esc(m.specialty)}</div>` : ''}</td>
                     <td class="small">${esc(m.affiliation)}</td>
@@ -311,6 +313,62 @@ export async function renderEventDetail({ session, container }, eventId, initial
               <label class="row"><input type="checkbox" id="com-ext" name="is_external" class="w-auto"> <span>${esc(t('evd_com_ext'))}</span></label>
               <div id="com-result"></div>
               <button type="submit" class="btn block">${esc(t('evd_com_btn'))}</button>
+            </form>` : ''}
+        </div>`;
+      } else if (activeTab === 'collaborators') {
+        bodyHtml = `<div class="layout-side">
+          <section class="card stack-sm">
+            <div>
+              <h2 class="mb-0">${esc(t('col_title'))}</h2>
+              <p class="small muted mb-0">${esc(t('col_sub'))}</p>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>${esc(t('full_name'))}</th><th>${esc(t('col_role'))}</th><th>${esc(t('col_rights'))}</th>${access.managePrimary ? '<th></th>' : ''}</tr></thead>
+                <tbody>
+                  ${collaborators.map((c) => `<tr>
+                    <td><strong>${esc(c.full_name)}</strong>${c.email ? `<div class="mono small muted">${esc(c.email)}</div>` : ''}<div class="small muted">${esc(c.institution || '')}</div></td>
+                    <td><span class="chip brand">${esc(tl('collabRole', c.collab_role))}</span></td>
+                    <td>
+                      <div class="row">
+                        ${c.can_edit_event ? `<span class="chip ok">${esc(t('col_right_edit'))}</span>` : ''}
+                        ${c.can_triage_req ? `<span class="chip info">${esc(t('col_right_req'))}</span>` : ''}
+                        ${c.can_ai_assist ? `<span class="chip info">${esc(t('col_right_ai'))}</span>` : ''}
+                        ${c.can_logistics ? `<span class="chip">${esc(t('col_right_log'))}</span>` : ''}
+                      </div>
+                    </td>
+                    ${access.managePrimary ? `<td><button type="button" class="btn outline sm del-collab" data-cid="${c.id}">${esc(t('remove'))}</button></td>` : ''}
+                  </tr>`).join('') || `<tr><td colspan="4" class="muted">${esc(t('col_empty'))}</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          ${access.managePrimary ? `
+            <form id="collab-form" class="card stack-sm">
+              <h2 class="mb-0">${esc(t('col_add'))}</h2>
+              <div class="field">
+                <label for="col-search">${esc(t('col_search'))}</label>
+                <input id="col-search" type="search">
+                <div id="col-suggestions" class="stack-sm"></div>
+              </div>
+              <div class="field"><label for="col-email">${esc(t('email'))} *</label><input id="col-email" name="email" type="email" required></div>
+              <div class="field">
+                <label for="col-role">${esc(t('col_role'))} *</label>
+                <select id="col-role" name="collab_role">
+                  <option value="co_organizer">${esc(tl('collabRole', 'co_organizer'))}</option>
+                  <option value="request_coordinator">${esc(tl('collabRole', 'request_coordinator'))}</option>
+                  <option value="scientific_secretary">${esc(tl('collabRole', 'scientific_secretary'))}</option>
+                  <option value="logistics_coordinator">${esc(tl('collabRole', 'logistics_coordinator'))}</option>
+                </select>
+              </div>
+              <div class="stack-sm small">
+                <label class="row"><input type="checkbox" id="col-r-edit" class="w-auto" checked> <span>${esc(t('col_right_edit'))}</span></label>
+                <label class="row"><input type="checkbox" id="col-r-req" class="w-auto" checked> <span>${esc(t('col_right_req'))}</span></label>
+                <label class="row"><input type="checkbox" id="col-r-ai" class="w-auto" checked> <span>${esc(t('col_right_ai'))}</span></label>
+                <label class="row"><input type="checkbox" id="col-r-log" class="w-auto" checked> <span>${esc(t('col_right_log'))}</span></label>
+              </div>
+              <div id="collab-err"></div>
+              <button type="submit" class="btn block">${esc(t('col_add_btn'))}</button>
             </form>` : ''}
         </div>`;
       } else if (activeTab === 'requests') {
@@ -369,7 +427,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
             <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_total'))}</div><div class="metric-val">${st.registered}</div></div></div>
             <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_paid'))}</div><div class="metric-val">${st.paid}${st.waitlisted ? ` (+${st.waitlisted} attente)` : ''}</div></div></div>
             <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_present'))}</div><div class="metric-val">${st.present} (${st.attendanceRate}%)</div></div></div>
-            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_revenue'))}</div><div class="metric-val mono">${st.revenue != null ? esc(formatMoney(st.revenue)) : '—'}</div></div></div>
+            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_revenue'))}</div><div class="metric-val mono">${esc(formatMoney(st.revenue))}</div></div></div>
           </div>
           ${st.meals ? `<div class="alert info small">Logistique pauses-café &amp; repas (Bonus) : <strong>${st.meals.coffee_breaks || 0} pauses-café</strong> · <strong>${st.meals.meals_needed || 0} repas</strong> · ${(st.meals.byDietary || []).map((d) => `${d.need}: ${d.count}`).join(' · ')}${st.meals.accessibility_count ? ` · ${st.meals.accessibility_count} besoin(s) PMR/accessibilité` : ''}</div>` : ''}
           <div class="card stack-sm">
@@ -382,18 +440,19 @@ export async function renderEventDetail({ session, container }, eventId, initial
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>${esc(t('full_name'))}</th><th>${esc(t('institution'))}</th><th>${esc(t('category'))}</th><th>Mode</th><th>${esc(t('amount'))}</th><th>${esc(t('accomm_col'))}</th><th>${esc(t('verify_payment'))}</th><th>${esc(t('verify_presence'))}</th></tr></thead>
+                <thead><tr><th>${esc(t('full_name'))}</th><th>${esc(t('institution'))}</th><th>${esc(t('category'))}</th><th>Mode</th><th>${esc(t('amount'))}</th><th>${esc(t('accomm_col'))}</th><th>${esc(t('verify_payment'))}</th><th>${esc(t('verify_presence'))}</th>${regRes.full_access ? '<th>PDF</th>' : ''}</tr></thead>
                 <tbody>
                   ${regRes.registrations.map((r) => `<tr>
-                    <td><strong>${esc(r.full_name)}</strong>${r.email ? `<div class="small muted">${esc(r.email)}</div>` : ''}</td>
+                    <td><strong>${esc(r.full_name)}</strong>${r.email ? `<div class="small muted">${esc(r.email)}</div>` : ''}${r.sponsored_by_name ? `<span class="chip info">${esc(t('reg_sponsored_chip', { name: r.sponsored_by_name }))}</span>` : ''}</td>
                     <td class="small">${esc(r.institution)}</td>
                     <td>${esc(tl('category', r.category))}</td>
                     <td class="small">${esc(r.attendance_mode === 'online' ? 'En ligne' : 'Présentiel')}</td>
-                    <td class="mono">${r.amount != null ? esc(formatMoney(r.amount)) : '—'}</td>
+                    <td class="mono">${esc(formatMoney(r.amount))}</td>
                     <td class="small">${r.residence_name ? `${esc(r.residence_name)} (${r.nights})` : esc(t('none'))}</td>
                     <td><span class="chip ${r.status === 'paid' ? 'ok' : r.status === 'waitlisted' ? 'info' : r.status === 'cancelled' ? 'danger' : 'warn'}">${esc(r.status === 'paid' ? t('paid') : r.status === 'waitlisted' ? "Liste d'attente" : r.status === 'cancelled' ? t('cancel') : t('pending_short'))}</span></td>
                     <td>${r.present ? `<span class="chip ok">${esc(t('present_label'))}</span>` : `<span class="chip">${esc(t('absent_label'))}</span>`}</td>
-                  </tr>`).join('') || `<tr><td colspan="8" class="muted">${esc(t('reg_empty'))}</td></tr>`}
+                    ${regRes.full_access ? `<td><div class="row">${r.badge_url ? `<a href="${esc(r.badge_url)}" target="_blank" rel="noopener" class="btn outline sm">Badge</a>` : ''}${r.attestation_url ? `<a href="${esc(r.attestation_url)}" target="_blank" rel="noopener" class="btn sm">Attest.</a>` : ''}</div></td>` : ''}
+                  </tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(t('reg_empty'))}</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -528,7 +587,83 @@ export async function renderEventDetail({ session, container }, eventId, initial
       });
 
       if (activeTab === 'requests') {
-        await renderRequestsTab(qs('#requests-tab-root', container), ev.id, session, () => load());
+        await renderRequestsTab(qs('#requests-tab-root', container), ev.id, session);
+      }
+
+      if (activeTab === 'collaborators') {
+        qsa('.del-collab', container).forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              await api(`/api/events/${ev.id}/collaborators/${btn.dataset.cid}`, { method: 'DELETE' });
+              toast(t('op_saved'), 'ok');
+              await load();
+            } catch (err) {
+              toast(err.message, 'danger');
+            }
+          });
+        });
+
+        const presetMap = {
+          co_organizer: [true, true, true, true],
+          request_coordinator: [false, true, true, true],
+          scientific_secretary: [false, true, true, false],
+          logistics_coordinator: [false, false, false, true],
+        };
+        const roleSel = qs('#col-role', container);
+        if (roleSel) {
+          roleSel.addEventListener('change', () => {
+            const p = presetMap[roleSel.value] || presetMap.request_coordinator;
+            qs('#col-r-edit', container).checked = p[0];
+            qs('#col-r-req', container).checked = p[1];
+            qs('#col-r-ai', container).checked = p[2];
+            qs('#col-r-log', container).checked = p[3];
+          });
+        }
+
+        const cSearch = qs('#col-search', container);
+        if (cSearch) {
+          cSearch.addEventListener('input', debounce(async () => {
+            const q = cSearch.value.trim();
+            const box = qs('#col-suggestions', container);
+            if (q.length < 2) { box.innerHTML = ''; return; }
+            const res = await api(`/api/users/search?q=${encodeURIComponent(q)}`).catch(() => ({ users: [] }));
+            box.innerHTML = (res.users || []).map((u) => `
+              <button type="button" class="demo-btn pick-collab" data-email="${esc(u.email)}">
+                <span><strong>${esc(u.full_name)}</strong> <span class="small muted">(${esc(u.email)})</span></span>
+                <span class="chip">${esc(tl('role', u.role))}</span>
+              </button>`).join('');
+            qsa('.pick-collab', box).forEach((b) => {
+              b.addEventListener('click', () => {
+                qs('#col-email', container).value = b.dataset.email;
+                box.innerHTML = '';
+              });
+            });
+          }, 300));
+        }
+
+        const colForm = qs('#collab-form', container);
+        if (colForm) {
+          colForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+              await api(`/api/events/${ev.id}/collaborators`, {
+                method: 'POST',
+                body: {
+                  email: qs('#col-email', container).value.trim(),
+                  collab_role: qs('#col-role', container).value,
+                  can_edit_event: qs('#col-r-edit', container).checked,
+                  can_triage_req: qs('#col-r-req', container).checked,
+                  can_ai_assist: qs('#col-r-ai', container).checked,
+                  can_logistics: qs('#col-r-log', container).checked,
+                },
+              });
+              toast(t('op_saved'), 'ok');
+              await load();
+            } catch (err) {
+              qs('#collab-err', container).innerHTML = formatErrorAlert(err);
+            }
+          });
+        }
       }
 
       if (activeTab === 'submissions') {
@@ -546,7 +681,6 @@ export async function renderEventDetail({ session, container }, eventId, initial
       }
 
       if (activeTab === 'validate') {
-        const isFinal = access.validateN3 || (access.validateN2 && !circuit.includes('N3'));
         const aiBtn = qs('#val-ai-assist', container);
         if (aiBtn) {
           aiBtn.addEventListener('click', async () => {
@@ -562,6 +696,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
             }
           });
         }
+        const isFinal = access.validateN3 || (access.validateN2 && !circuit.includes('N3'));
         qsa('#val-form .radio-card input', container).forEach((inp) => {
           inp.addEventListener('change', () => {
             qsa('#val-form .radio-card', container).forEach((c) => c.classList.remove('selected'));

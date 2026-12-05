@@ -335,6 +335,7 @@ export const registrationSchema = z.strictObject({
 
 export const payInitSchema = z.strictObject({
   gateway: z.enum(GATEWAYS, { error: 'Passerelle invalide.' }),
+  target_registration_ids: z.array(id).min(1).max(20).optional(),
 });
 
 export const accommodationBookingSchema = z.strictObject({
@@ -441,6 +442,17 @@ export const collaborationReviewSchema = z.strictObject({
   status: z.enum(['approved', 'rejected']),
   review_note: optText(1000),
   create_event_draft: z.boolean().optional().default(false),
+});
+
+// ---------------- Collaborateurs d'événement ----------------
+export const COLLAB_ROLES = ['co_organizer', 'request_coordinator', 'logistics_coordinator', 'scientific_secretary'];
+export const collaboratorSchema = z.strictObject({
+  email,
+  collab_role: z.enum(COLLAB_ROLES, { error: 'Rôle de collaborateur invalide.' }),
+  can_edit_event: z.boolean().optional(),
+  can_triage_req: z.boolean().optional(),
+  can_ai_assist: z.boolean().optional(),
+  can_logistics: z.boolean().optional(),
 });
 
 // ---------------- Demandes participants, IA & Lots N2/N3 ----------------

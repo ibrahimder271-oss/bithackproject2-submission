@@ -30,3 +30,6 @@
 | Responsive 360 px, accessibilité | `public/css/style.css`, labels/ARIA, navigation clavier |
 | OpenAPI | `scripts/build-openapi.js` → `public/openapi.json`, `/api-docs.html` |
 | Schéma BD | `db/schema.sql` |
+| **Extension — Collaborateurs** | `backend/lib/collaborators.js`, `rbac.js`, onglet *Collaborateurs* (`eventDetail.js`) |
+| **Extension — Copilote IA demandes & avis** | `backend/lib/ai.js`, `/api/events/[id]/ai/triage`, `/ai/validate-assist` |
+| **Extension — Lots haute volumétrie N2/N3** | `backend/lib/requests.js`, `request_batches`, onglet *Demandes & IA* (`requestsTriage.js`), `dashboard.js` |

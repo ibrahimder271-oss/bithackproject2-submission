@@ -32,6 +32,8 @@ function applyTranslations() {
   if (searchInput) searchInput.placeholder = t('search_placeholder');
   const allBtn = qs('[data-filter="all"]');
   if (allBtn) allBtn.textContent = `${t('filter_all')} (${allEvents.length})`;
+  const toggleBtn = qs('#view-toggle-btn');
+  if (toggleBtn) toggleBtn.textContent = viewMode === 'agenda' ? t('view_cards_btn') : t('view_agenda_btn');
 }
 
 function matchesFilter(ev) {
@@ -56,7 +58,7 @@ function populateAgendaFilters() {
   if (facSel) {
     const cur = facSel.value;
     facSel.innerHTML = [
-      `<option value="">Toutes les facultés</option>`,
+      `<option value="">${esc(t('filter_all_faculties'))}</option>`,
       ...allFaculties.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`),
     ].join('');
     if (cur) facSel.value = cur;
@@ -65,7 +67,7 @@ function populateAgendaFilters() {
   if (typeSel) {
     const cur = typeSel.value;
     typeSel.innerHTML = [
-      `<option value="">Tous les types</option>`,
+      `<option value="">${esc(t('filter_all_types'))}</option>`,
       ...ALL_TYPE_CODES.map((c) => `<option value="${c}">${esc(tl('eventType', c))}</option>`),
     ].join('');
     if (cur) typeSel.value = cur;
@@ -92,7 +94,7 @@ function renderEvents() {
     grid.className = 'card stack-sm';
     const sorted = [...list].sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || '')));
     grid.innerHTML = `<div class="table-wrap"><table>
-      <thead><tr><th>${esc(t('dates'))}</th><th>${esc(t('verify_event'))}</th><th>${esc(t('type'))}</th><th>Entité / Lieu</th><th>${esc(t('status'))}</th><th class="text-right">${esc(t('actions'))}</th></tr></thead>
+      <thead><tr><th>${esc(t('dates'))}</th><th>${esc(t('verify_event'))}</th><th>${esc(t('type'))}</th><th>${esc(t('agenda_entity_loc'))}</th><th>${esc(t('status'))}</th><th class="text-right">${esc(t('actions'))}</th></tr></thead>
       <tbody>
         ${sorted.map((ev) => {
           const cfp = cfpBadge(ev);
@@ -100,11 +102,11 @@ function renderEvents() {
           const slugEnc = encodeURIComponent(ev.slug);
           return `<tr>
             <td class="mono small">${esc(formatDateRange(ev.start_date, ev.end_date))}</td>
-            <td><strong><a href="/e/${slugEnc}">${esc(getLang() === 'en' && ev.title_en ? ev.title_en : ev.title)}</a></strong>${ev.is_competition ? ' <span class="chip brand">Compétition</span>' : ''}</td>
+            <td><strong><a href="/e/${slugEnc}">${esc(getLang() === 'en' && ev.title_en ? ev.title_en : ev.title)}</a></strong>${ev.is_competition ? ` <span class="chip brand">${esc(t('competition_badge'))}</span>` : ''}</td>
             <td class="small">${esc(displayEventType(ev))}</td>
             <td class="small muted">${esc(ev.entity_name || '')} · ${esc(ev.location || '')}</td>
             <td><span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span></td>
-            <td class="text-right">${regOpen ? `<a class="btn sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : `<a class="btn sm outline" href="/e/${slugEnc}">${esc(t('details'))}</a>`}</td>
+            <td class="text-right">${regOpen ? `<a class="btn navy sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : `<a class="btn sm outline" href="/e/${slugEnc}">${esc(t('details'))}</a>`}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -133,7 +135,7 @@ function renderEvents() {
           <div class="row between">
             <div class="row">
               <span class="chip brand">${esc(typeLabel)}</span>
-              ${ev.is_competition ? '<span class="chip info">Compétition</span>' : ''}
+              ${ev.is_competition ? `<span class="chip info">${esc(t('competition_badge'))}</span>` : ''}
             </div>
             <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
           </div>
@@ -149,7 +151,7 @@ function renderEvents() {
         </div>
         <div class="row event-card-actions">
           <a class="btn sm outline" href="/e/${slugEnc}">${esc(actionLabel)}</a>
-          ${regOpen ? `<a class="btn sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+          ${regOpen ? `<a class="btn navy sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
         </div>
       </div>
     </article>`;
@@ -182,7 +184,7 @@ async function boot() {
   const toggleBtn = qs('#view-toggle-btn');
   toggleBtn?.addEventListener('click', () => {
     viewMode = viewMode === 'grid' ? 'agenda' : 'grid';
-    toggleBtn.textContent = viewMode === 'agenda' ? 'Vue cartes' : 'Vue agenda consolidé';
+    toggleBtn.textContent = viewMode === 'agenda' ? t('view_cards_btn') : t('view_agenda_btn');
     renderEvents();
   });
 

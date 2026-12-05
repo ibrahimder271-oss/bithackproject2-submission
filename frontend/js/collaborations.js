@@ -1,82 +1,92 @@
 import { api, formatDateRange } from './api.js';
-import { t, tl, translateStaticDom } from './i18n.js';
+import { getLang, onLangChange, t, tl, translateStaticDom } from './i18n.js';
 import { icon } from './icons.js';
 import { initShell } from './shell.js';
-import { esc, eventCoverUrl, formatErrorAlert, qs, toast } from './ui.js';
+import { esc, eventCoverUrl, formatErrorAlert, qs, qsa, toast } from './ui.js';
 
-const KIND_LABELS = {
-  student_competition: 'Compétition étudiante',
-  university_collab: 'Collaboration universitaire',
-  partnership: 'Partenariat & Sponsoring',
-};
+let loadedCollabData = null;
 
-async function loadPublicCollaborations() {
+function translateOrgTypeOptions() {
+  qsa('#c-org-type option').forEach((opt) => {
+    opt.textContent = tl('collabOrgType', opt.value);
+  });
+}
+
+function renderPublicCollaborations() {
+  if (!loadedCollabData) return;
   const compGrid = qs('#competitions-grid');
   const collabList = qs('#collaborations-list');
   const partnersStrip = qs('#partners-strip');
   const partnersGrid = qs('#partners-grid');
 
-  try {
-    const res = await api('/api/public/collaborations');
-    const competitions = res.competitions || [];
-    const collabs = res.collaborations || [];
-    const partners = res.partners || [];
+  const competitions = loadedCollabData.competitions || [];
+  const collabs = loadedCollabData.collaborations || [];
+  const partners = loadedCollabData.partners || [];
+  const lang = getLang();
 
-    compGrid.innerHTML = competitions.length
-      ? competitions.map((ev) => {
-          const slugEnc = encodeURIComponent(ev.slug);
-          return `<article class="card card-interactive">
-            <a href="/e/${slugEnc}" class="event-card-link">
-              <div class="event-card-cover"><img src="${esc(eventCoverUrl(ev))}" alt="${esc(ev.title)}" loading="lazy"></div>
-              <div class="stack-sm">
-                <div class="row between">
-                  <span class="chip brand">Compétition étudiante</span>
-                  <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
-                </div>
-                <h3 class="mb-0">${esc(ev.title)}</h3>
-                ${ev.partner_universities ? `<p class="small muted mb-0"><strong>Universités partenaires :</strong> ${esc(ev.partner_universities)}</p>` : ''}
-                ${ev.competition_prizes ? `<p class="small mb-0"><strong>Prix :</strong> ${esc(ev.competition_prizes)}</p>` : ''}
+  compGrid.innerHTML = competitions.length
+    ? competitions.map((ev) => {
+        const slugEnc = encodeURIComponent(ev.slug);
+        const title = lang === 'en' && ev.title_en ? ev.title_en : ev.title;
+        return `<article class="card card-interactive">
+          <a href="/e/${slugEnc}" class="event-card-link">
+            <div class="event-card-cover"><img src="${esc(eventCoverUrl(ev))}" alt="${esc(title)}" loading="lazy"></div>
+            <div class="stack-sm">
+              <div class="row between">
+                <span class="chip brand">${esc(tl('collabKind', 'student_competition'))}</span>
+                <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
               </div>
-            </a>
-            <div class="card-footer">
-              <div class="stack-sm small muted">
-                <span class="row-nowrap mono">${icon('calendar', 'icon')} ${esc(formatDateRange(ev.start_date, ev.end_date))}</span>
-                <span class="row-nowrap">${icon('pin', 'icon')} ${esc(ev.location || 'UBMA Annaba')}</span>
-              </div>
-              <div class="row event-card-actions">
-                <a class="btn sm outline" href="/e/${slugEnc}">${esc(t('details'))}</a>
-                ${ev.status === 'validated' ? `<a class="btn sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
-              </div>
+              <h3 class="mb-0">${esc(title)}</h3>
+              ${ev.partner_universities ? `<p class="small muted mb-0"><strong>${esc(t('collab_partner_unis'))}</strong> ${esc(ev.partner_universities)}</p>` : ''}
+              ${ev.competition_prizes ? `<p class="small mb-0"><strong>${esc(t('collab_prizes'))}</strong> ${esc(ev.competition_prizes)}</p>` : ''}
             </div>
-          </article>`;
-        }).join('')
-      : `<div class="card muted field-full">Aucune compétition étudiante ouverte pour le moment.</div>`;
-
-    collabList.innerHTML = collabs.length
-      ? collabs.map((c) => `<article class="card stack-sm">
-          <div class="row between">
-            <span class="chip ok">${esc(KIND_LABELS[c.kind] || c.kind)}</span>
-            ${c.proposed_dates ? `<span class="small mono muted">${esc(c.proposed_dates)}</span>` : ''}
+          </a>
+          <div class="card-footer">
+            <div class="stack-sm small muted">
+              <span class="row-nowrap mono">${icon('calendar', 'icon')} ${esc(formatDateRange(ev.start_date, ev.end_date))}</span>
+              <span class="row-nowrap">${icon('pin', 'icon')} ${esc(ev.location || 'UBMA Annaba')}</span>
+            </div>
+            <div class="row event-card-actions">
+              <a class="btn sm outline" href="/e/${slugEnc}">${esc(t('details'))}</a>
+              ${ev.status === 'validated' ? `<a class="btn navy sm" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+            </div>
           </div>
-          <h3 class="mb-0">${esc(c.title)}</h3>
-          <div class="small muted"><strong>${esc(c.organization_name)}</strong>${c.city_country ? ` · ${esc(c.city_country)}` : ''}</div>
-          <p class="small mb-0">${esc(c.description)}</p>
-          ${c.prizes_or_contribution ? `<div class="small"><strong>Contributions / Prix :</strong> ${esc(c.prizes_or_contribution)}</div>` : ''}
-          ${c.linked_event_slug ? `<div class="row end"><a class="btn outline sm" href="/e/${encodeURIComponent(c.linked_event_slug)}">Voir l'événement associé →</a></div>` : ''}
-        </article>`).join('')
-      : `<div class="card muted field-full">Aucune collaboration publiée pour le moment.</div>`;
+        </article>`;
+      }).join('')
+    : `<div class="card muted field-full">${esc(t('collab_none_comp'))}</div>`;
 
-    if (partners.length) {
-      partnersStrip.classList.remove('hidden');
-      partnersGrid.innerHTML = partners.map((p) => `<div class="card card-compact stack-sm">
+  collabList.innerHTML = collabs.length
+    ? collabs.map((c) => `<article class="card stack-sm">
         <div class="row between">
-          <strong>${esc(p.name)}</strong>
-          <span class="chip ${p.kind === 'co_organizer' ? 'brand' : 'info'}">${p.kind === 'co_organizer' ? 'Co-organisateur' : 'Sponsor'}</span>
+          <span class="chip ok">${esc(tl('collabKind', c.kind))}</span>
+          ${c.proposed_dates ? `<span class="small mono muted">${esc(c.proposed_dates)}</span>` : ''}
         </div>
-        <div class="small muted">${esc(p.event_title)}</div>
-        ${p.website ? `<a class="small" href="${esc(p.website)}" target="_blank" rel="noopener">Site web →</a>` : ''}
-      </div>`).join('');
-    }
+        <h3 class="mb-0">${esc(c.title)}</h3>
+        <div class="small muted"><strong>${esc(c.organization_name)}</strong>${c.city_country ? ` · ${esc(c.city_country)}` : ''}</div>
+        <p class="small mb-0">${esc(c.description)}</p>
+        ${c.prizes_or_contribution ? `<div class="small"><strong>${esc(t('collab_contrib'))}</strong> ${esc(c.prizes_or_contribution)}</div>` : ''}
+        ${c.linked_event_slug ? `<div class="row end"><a class="btn outline sm" href="/e/${encodeURIComponent(c.linked_event_slug)}">${esc(t('collab_assoc_event'))}</a></div>` : ''}
+      </article>`).join('')
+    : `<div class="card muted field-full">${esc(t('collab_none_approved'))}</div>`;
+
+  if (partners.length) {
+    partnersStrip.classList.remove('hidden');
+    partnersGrid.innerHTML = partners.map((p) => `<div class="card card-compact stack-sm">
+      <div class="row between">
+        <strong>${esc(p.name)}</strong>
+        <span class="chip ${p.kind === 'co_organizer' ? 'brand' : 'info'}">${esc(p.kind === 'co_organizer' ? t('collab_co_org') : t('collab_sponsor'))}</span>
+      </div>
+      <div class="small muted">${esc(p.event_title)}</div>
+      ${p.website ? `<a class="small" href="${esc(p.website)}" target="_blank" rel="noopener">${esc(t('collab_website'))}</a>` : ''}
+    </div>`).join('');
+  }
+}
+
+async function loadPublicCollaborations() {
+  const compGrid = qs('#competitions-grid');
+  try {
+    loadedCollabData = await api('/api/public/collaborations');
+    renderPublicCollaborations();
   } catch (err) {
     compGrid.innerHTML = formatErrorAlert(err);
   }
@@ -85,6 +95,12 @@ async function loadPublicCollaborations() {
 async function boot() {
   const session = await initShell({ activeNav: 'collab' });
   translateStaticDom();
+  translateOrgTypeOptions();
+  onLangChange(() => {
+    translateStaticDom();
+    translateOrgTypeOptions();
+    renderPublicCollaborations();
+  });
   if (session?.user) {
     if (!qs('#c-contact-name').value) qs('#c-contact-name').value = session.user.full_name || '';
     if (!qs('#c-contact-email').value) qs('#c-contact-email').value = session.user.email || '';
@@ -117,8 +133,8 @@ async function boot() {
     };
     try {
       await api('/api/public/collaborations', { method: 'POST', body });
-      fb.innerHTML = `<div class="alert ok">Proposition enregistrée et transmise au Rectorat et aux Facultés de l'UBMA. Vous recevrez une notification par e-mail après examen.</div>`;
-      toast('Proposition de collaboration envoyée', 'ok');
+      fb.innerHTML = `<div class="alert ok">${esc(t('collab_sent_ok'))}</div>`;
+      toast(t('collab_sent_toast'), 'ok');
       form.reset();
     } catch (err) {
       fb.innerHTML = formatErrorAlert(err);

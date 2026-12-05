@@ -31,7 +31,7 @@ function recChip(rec) {
   return `<span class="chip ${tone}">${esc(tl('aiRec', rec))}</span>`;
 }
 
-export async function renderRequestsTab(target, eventId, _session, onChanged = null) {
+export async function renderRequestsTab(target, eventId, session, onChanged = null) {
   let filter = 'open';
   const selectedIds = new Set();
 
@@ -98,16 +98,17 @@ export async function renderRequestsTab(target, eventId, _session, onChanged = n
             ${b.n3_opinion ? `<div class="small"><strong>Directeur / Rectorat (N3 — ${esc(b.n3_name || '')}) :</strong> ${esc(b.n3_opinion)} ${b.n3_budget_code ? `<span class="chip ok mono">${esc(b.n3_budget_code)}</span>` : ''}</div>` : ''}
 
             ${bItems.length ? `
-              <details>
-                <summary class="small muted cursor-pointer">Voir les ${bItems.length} demande(s) du lot ${canAct ? `(${t('req_exclude_hint')})` : ''}</summary>
+              <details class="small">
+                <summary class="cursor-pointer"><strong>${bItems.length} demande(s) incluse(s) dans ce lot</strong></summary>
+                ${canAct ? `<p class="muted mt-1 mb-0">${esc(t('req_exclude_hint'))}</p>` : ''}
                 <div class="table-wrap mt-1">
                   <table>
-                    <thead><tr>${canAct ? '<th>Excl.</th>' : ''}<th>Participant</th><th>Objet</th><th>Montant</th><th>Score IA</th></tr></thead>
+                    <thead><tr>${canAct ? '<th>Excl.</th>' : ''}<th>Participant</th><th>Type & Objet</th><th>Montant</th><th>Score IA</th></tr></thead>
                     <tbody>
                       ${bItems.map((it) => `<tr>
                         ${canAct ? `<td><input type="checkbox" class="excl-item" value="${it.id}" aria-label="Exclure"></td>` : ''}
-                        <td><strong>${esc(it.requester_name)}</strong><div class="small muted">${esc(it.institution)}</div></td>
-                        <td>${esc(it.subject)} <span class="chip">${esc(tl('reqType', it.request_type))}</span></td>
+                        <td><strong>${esc(it.requester_name)}</strong><div class="muted">${esc(it.institution)}</div></td>
+                        <td><strong>${esc(tl('reqType', it.request_type))}</strong><div>${esc(it.subject)}</div></td>
                         <td class="mono">${esc(formatMoney(it.requested_amount))}</td>
                         <td class="mono">${it.priority_score}/100</td>
                       </tr>`).join('')}
@@ -117,22 +118,23 @@ export async function renderRequestsTab(target, eventId, _session, onChanged = n
               </details>` : ''}
 
             ${canAct ? `
-              <form class="stack-sm batch-val-form" data-bid="${b.id}">
+              <form class="batch-val-form card stack-sm mt-1" data-bid="${b.id}" data-level="${canActN3 ? 'N3' : 'N2'}">
+                <h4 class="mb-0">${esc(canActN3 ? t('req_n3_sign') : t('req_n2_sign'))}</h4>
                 <div class="form-grid">
-                  <div class="field field-full">
-                    <label>${esc(canActN2 ? t('req_n2_sign') : t('req_n3_sign'))} *</label>
-                    <input type="text" name="opinion" required minlength="6" placeholder="Ex. : Avis favorable selon recommandation IA et reliquat budgétaire.">
+                  <div class="field${canActN3 ? '' : ' field-full'}">
+                    <label>${esc(t('evd_val_opinion'))}</label>
+                    <input type="text" name="opinion" required minlength="6" value="${esc(canActN3 ? 'Validation budgétaire groupée approuvée.' : 'Avis favorable de la faculté pour ce lot.')}">
                   </div>
                   ${canActN3 ? `
                     <div class="field">
-                      <label>Code budgétaire N3</label>
-                      <input type="text" name="budget_code" class="mono" placeholder="2027-R6-0142">
+                      <label>${esc(t('evd_val_code_label'))}</label>
+                      <input type="text" name="budget_code" class="mono" placeholder="2027-R6-0142" value="2027-R6-0142">
                     </div>` : ''}
                 </div>
                 <div class="batch-val-err"></div>
                 <div class="row end">
                   <button type="submit" class="btn danger sm" data-dec="rejected">${esc(t('req_reject_batch'))}</button>
-                  <button type="submit" class="btn sm" data-dec="approved">${icon('check', 'icon')} ${esc(t('req_approve_batch'))}</button>
+                  <button type="submit" class="btn secondary sm" data-dec="approved">${esc(t('req_approve_batch'))}</button>
                 </div>
               </form>` : ''}
           </div>`;
@@ -140,10 +142,10 @@ export async function renderRequestsTab(target, eventId, _session, onChanged = n
 
       target.innerHTML = `<div class="stack">
         <div class="grid-4">
-          <div class="card metric-card"><div><div class="small muted">Demandes en attente</div><div class="metric-val">${(counts.pending || 0) + (counts.ai_triaged || 0)}</div></div></div>
-          <div class="card metric-card"><div><div class="small muted">Lots Doyen (N2) / Rect. (N3)</div><div class="metric-val">${counts.batches_pending_n2 || 0} / ${counts.batches_n2_approved || 0}</div></div></div>
-          <div class="card metric-card"><div><div class="small muted">Approuvées</div><div class="metric-val">${counts.approved || 0}</div></div></div>
-          <div class="card metric-card"><div><div class="small muted">Montant cumulé en cours</div><div class="metric-val mono">${esc(formatMoney(counts.total_requested_amount || 0))}</div></div></div>
+          <div class="card metric-card"><div><div class="small muted">Demandes en attente</div><div class="metric-val">${(counts.pending || 0) + (counts.ai_triaged || 0)}</div></div><div class="metric-icon amber">${icon('doc', 'icon-lg')}</div></div>
+          <div class="card metric-card"><div><div class="small muted">Requiert Doyen + Directeur</div><div class="metric-val">${counts.requires_n2_n3_open || 0}</div></div><div class="metric-icon red">${icon('users', 'icon-lg')}</div></div>
+          <div class="card metric-card"><div><div class="small muted">En lots N2 / N3</div><div class="metric-val">${counts.in_batch || 0}</div></div><div class="metric-icon blue">${icon('check', 'icon-lg')}</div></div>
+          <div class="card metric-card"><div><div class="small muted">Enveloppe sollicitée</div><div class="metric-val mono">${esc(formatMoney(counts.total_requested_amount || 0))}</div></div></div>
         </div>
 
         ${aiCardHtml}

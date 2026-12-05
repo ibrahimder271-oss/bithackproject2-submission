@@ -2,7 +2,7 @@
  * En-tête institutionnel UBMA, barre de navigation, sélecteur de langue et pied de page.
  */
 import { api } from './api.js';
-import { applyDocumentLang, getLang, setLang, t, tl } from './i18n.js';
+import { applyDocumentLang, getLang, setLang, t, tl, translateStaticDom } from './i18n.js';
 import { icon } from './icons.js';
 import { esc, toast } from './ui.js';
 
@@ -154,27 +154,14 @@ export async function initShell(opts = {}) {
   };
 
   paint();
-  if (!window.__ubmaScrollBound) {
-    window.__ubmaScrollBound = true;
-    let lastY = window.scrollY || 0;
-    let ticking = false;
-    window.addEventListener('scroll', () => {
-      if (ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(() => {
-        const sub = document.getElementById('ubma-subbar');
-        const y = window.scrollY || 0;
-        if (sub) {
-          if (y <= 18) sub.classList.remove('subbar-collapsed');
-          else if (y > 40 && y - lastY > 3) sub.classList.add('subbar-collapsed');
-          else if (lastY - y > 3) sub.classList.remove('subbar-collapsed');
-        }
-        lastY = y;
-        ticking = false;
-      });
-    }, { passive: true });
+  translateStaticDom();
+  if (!window.__ubmaShellLangBound) {
+    window.__ubmaShellLangBound = true;
+    window.addEventListener('ubma:langchange', () => {
+      paint();
+      translateStaticDom();
+    });
   }
-  window.addEventListener('ubma:langchange', () => paint());
 
   // N-03 (Bonus) : sondage court temps réel pour les notifications in-app
   if (session?.user && !window.__ubmaNotifPoll) {

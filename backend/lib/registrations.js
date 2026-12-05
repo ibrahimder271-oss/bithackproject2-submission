@@ -149,23 +149,152 @@ export async function expireStaleAttempts(registrationId = null) {
   );
 }
 
-/** IN-02 — Nouvel essai de paiement (même inscription : jamais de doublon d'inscription) */
-export async function initPayment(reg, gateway, ip) {
-  if (reg.status === 'paid') throw conflict('Cette inscription est déjà payée.');
+/** IN-02 — Nouvel essai de paiement (pour soi, un tiers parrainé non inscrit, ou groupé) */
+export async function initPayment(reg, gateway, ip, targetIds = null) {
   if (reg.status === 'cancelled') throw conflict('Inscription annulée.');
-  if (reg.status === 'waitlisted') throw conflict("Votre inscription est en liste d'attente : attendez qu'une place se libère.");
   const event = await loadEvent(reg.event_id);
   if (!eventOpenForRegistration(event)) throw conflict('Les paiements sont clos pour cet événement.');
   await expireStaleAttempts(reg.id);
+
+  let targets = [reg];
+  if (targetIds && targetIds.length) {
+    const uniq = Array.from(new Set(targetIds.map(Number)));
+    const ph = uniq.map(() => '?').join(',');
+    const rows = await query(`SELECT * FROM registrations WHERE event_id = ? AND id IN (${ph})`, [reg.event_id, ...uniq]);
+    if (rows.length !== uniq.length) throw notFound('Une ou plusieurs inscriptions cibles sont introuvables.');
+    for (const r of rows) {
+      if (r.id !== reg.id && r.sponsored_by_registration_id !== reg.id) {
+        throw forbidden('Vous ne pouvez payer que pour votre inscription ou des personnes que vous parrainez.');
+      }
+      if (r.status === 'paid') throw conflict(`L'inscription de ${r.full_name} est déjà payée.`);
+      if (r.status === 'cancelled') throw conflict(`L'inscription de ${r.full_name} est annulée.`);
+      if (r.status === 'waitlisted') throw conflict(`L'inscription de ${r.full_name} est en liste d'attente.`);
+    }
+    targets = rows;
+  } else {
+    if (reg.status === 'paid') throw conflict('Cette inscription est déjà payée.');
+    if (reg.status === 'waitlisted') throw conflict("Votre inscription est en liste d'attente : attendez qu'une place se libère.");
+  }
+
+  const totalAmount = targets.reduce((s, r) => s + Number(r.amount || 0), 0);
   const ref = `TX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomCode(10)}`;
   const now = nowSql();
-  await exec(
-    `INSERT INTO payment_attempts (registration_id, transaction_ref, gateway, amount, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'initiated', ?, ?)`,
-    [reg.id, ref, gateway, reg.amount, now, now],
+
+  await tx(async (conn) => {
+    const att = await exec(
+      `INSERT INTO payment_attempts (registration_id, transaction_ref, gateway, amount, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'initiated', ?, ?)`,
+      [reg.id, ref, gateway, totalAmount, now, now],
+      conn,
+    );
+    for (const t of targets) {
+      await exec(
+        `INSERT INTO payment_attempt_items (attempt_id, registration_id, amount) VALUES (?, ?, ?)`,
+        [att.insertId, t.id, t.amount],
+        conn,
+      );
+    }
+    await audit({
+      eventId: reg.event_id,
+      action: 'payment.initiated',
+      targetType: 'registration',
+      targetId: reg.id,
+      details: { ref, gateway, totalAmount, beneficiaries: targets.map((t) => t.id) },
+      ip,
+    }, conn);
+  });
+
+  return { transaction_ref: ref, amount: totalAmount, count: targets.length, gateway_url: `/pay.html#ref=${ref}` };
+}
+
+/**
+ * Enregistre une personne NON inscrite comme tiers pris en charge par un participant déjà inscrit (`payerReg`).
+ * Respecte strictement l'unicité (event_id, email) et recalcule le tarif côté serveur.
+ */
+export async function createSponsoredRegistration(payerReg, data, ip = null) {
+  const event = await loadEvent(payerReg.event_id);
+  if (!eventOpenForRegistration(event)) throw conflict('Les inscriptions ne sont pas ouvertes pour cet événement.');
+  if (payerReg.status === 'cancelled') throw conflict('Inscription principale annulée.');
+
+  const mode = data.attendance_mode || 'presential';
+  const fee = await one('SELECT amount, amount_online FROM event_fees WHERE event_id = ? AND category = ?', [event.id, data.category]);
+  if (!fee) throw badRequest('Catégorie non proposée pour cet événement.');
+  const amount = mode === 'online' && fee.amount_online != null ? Number(fee.amount_online) : Number(fee.amount);
+
+  const existing = await one('SELECT id, status, full_name FROM registrations WHERE event_id = ? AND email = ?', [event.id, data.email]);
+  if (existing) {
+    throw conflict(
+      existing.status === 'paid'
+        ? `${existing.full_name} (${data.email}) est déjà inscrit(e) et payé(e) pour cet événement.`
+        : `Une inscription existe déjà pour ${data.email}. Cette personne doit utiliser son lien personnel.`,
+    );
+  }
+
+  const guestToken = randomToken(32);
+  const badgeCode = randomCode(20);
+  const now = nowSql();
+  const res = await exec(
+    `INSERT INTO registrations
+       (event_id, user_id, sponsored_by_registration_id, category, attendance_mode, full_name, email, phone, institution,
+        consent_given, consent_at, amount, status, access_token_hash, badge_code, created_at)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'pending_payment', ?, ?, ?)`,
+    [
+      event.id, payerReg.id, data.category, mode, data.full_name, data.email, data.phone || null,
+      data.institution, now, amount, sha256(guestToken), badgeCode, now,
+    ],
   );
-  await audit({ eventId: reg.event_id, action: 'payment.initiated', targetType: 'registration', targetId: reg.id, details: { ref, gateway }, ip });
-  return { transaction_ref: ref, gateway_url: `/pay.html#ref=${ref}` };
+
+  await audit({
+    eventId: event.id,
+    action: 'registration.sponsored',
+    targetType: 'registration',
+    targetId: res.insertId,
+    details: { sponsor_id: payerReg.id, sponsor_name: payerReg.full_name, category: data.category, amount },
+    ip,
+  });
+
+  await notify({
+    email: data.email,
+    subject: `Inscription initiée pour vous — ${event.title}`,
+    body: `${payerReg.full_name} a enregistré votre participation (${CATEGORY_LABELS[data.category] || data.category}, ${formatMoney(amount)}) en tant que tiers payeur.\nLien personnel de suivi :`,
+    link: `/register.html?event=${encodeURIComponent(event.slug)}#token=${guestToken}`,
+  });
+
+  return {
+    id: res.insertId,
+    full_name: data.full_name,
+    email: data.email,
+    institution: data.institution,
+    category: data.category,
+    amount,
+    status: 'pending_payment',
+  };
+}
+
+export async function sponsoredRegistrations(payerRegId) {
+  const rows = await query(
+    `SELECT id, full_name, email, institution, category, amount, status, badge_code, transaction_ref, paid_at, present, created_at
+       FROM registrations
+      WHERE sponsored_by_registration_id = ?
+      ORDER BY id DESC`,
+    [payerRegId],
+  );
+  if (!rows.length) return [];
+  const ph = rows.map(() => '?').join(',');
+  const docs = await query(
+    `SELECT id, target_id, type, verification_code
+       FROM generated_documents
+      WHERE target_type = 'registration' AND target_id IN (${ph})`,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    present: !!r.present,
+    documents: docs
+      .filter((d) => d.target_id === r.id)
+      .map((d) => ({ type: d.type, verification_code: d.verification_code })),
+  }));
 }
 
 // ---------------- Passerelle simulée SATIM / CIB / Dahabia ----------------
@@ -253,6 +382,15 @@ export async function handleWebhook(rawBody, signature) {
     if (attempt.status !== 'initiated' && attempt.status !== 'expired') return { ignored: 'transaction déjà finalisée', registrationStatus: reg.status };
     if (Number(payload.amount) !== Number(attempt.amount)) return { ignored: 'montant incohérent' };
 
+    let targets = await query(
+      `SELECT r.* FROM payment_attempt_items pai
+         JOIN registrations r ON r.id = pai.registration_id
+        WHERE pai.attempt_id = ? FOR UPDATE`,
+      [attempt.id],
+      conn,
+    );
+    if (!targets.length) targets = [reg];
+
     const now = nowSql();
     if (payload.type === 'payment.failed') {
       await exec(`UPDATE payment_attempts SET status = 'failed', failure_reason = ?, updated_at = ? WHERE id = ?`,
@@ -264,32 +402,47 @@ export async function handleWebhook(rawBody, signature) {
       });
       return { paid: false, registrationId: reg.id, registrationStatus: reg.status };
     }
-    if (reg.status === 'paid') {
+
+    const unpaidTargets = targets.filter((t) => t.status !== 'paid');
+    if (!unpaidTargets.length) {
       await exec(`UPDATE payment_attempts SET status = 'refund_required', updated_at = ? WHERE id = ?`, [now, attempt.id], conn);
       await audit({ eventId: reg.event_id, action: 'payment.duplicate_refund', targetType: 'registration', targetId: reg.id, details: { ref: attempt.transaction_ref } }, conn);
       return { paid: true, registrationId: reg.id, registrationStatus: 'paid', refund: true };
     }
+
     await exec(`UPDATE payment_attempts SET status = 'succeeded', updated_at = ? WHERE id = ?`, [now, attempt.id], conn);
-    await exec(`UPDATE registrations SET status = 'paid', transaction_ref = ?, paid_at = ? WHERE id = ?`,
-      [attempt.transaction_ref, now, reg.id], conn);
-    await audit({ eventId: reg.event_id, action: 'payment.succeeded', targetType: 'registration', targetId: reg.id, details: { ref: attempt.transaction_ref, amount: attempt.amount } }, conn);
-    return { paid: true, justPaid: true, registrationId: reg.id, registrationStatus: 'paid' };
+    for (const target of unpaidTargets) {
+      await exec(`UPDATE registrations SET status = 'paid', transaction_ref = ?, paid_at = ? WHERE id = ?`,
+        [attempt.transaction_ref, now, target.id], conn);
+      await audit({ eventId: target.event_id, action: 'payment.succeeded', targetType: 'registration', targetId: target.id, details: { ref: attempt.transaction_ref, amount: target.amount, paid_by: reg.id } }, conn);
+    }
+    const primaryAfter = unpaidTargets.some((t) => t.id === reg.id) ? 'paid' : reg.status;
+    return {
+      paid: true,
+      justPaid: true,
+      registrationId: reg.id,
+      registrationIds: unpaidTargets.map((t) => t.id),
+      registrationStatus: primaryAfter,
+    };
   });
 
   if (outcome.justPaid) {
-    const docs = await issuePaymentDocuments(outcome.registrationId);
-    const reg = await one('SELECT * FROM registrations WHERE id = ?', [outcome.registrationId]);
-    const event = await loadEvent(reg.event_id);
-    await notify({
-      userId: reg.user_id,
-      email: reg.email,
-      subject: `Paiement confirmé — ${event.title}`,
-      body: `Votre paiement de ${formatMoney(reg.amount)} est confirmé (réf. ${reg.transaction_ref}).\nVotre reçu et votre badge nominatif sont joints à ce message et disponibles dans votre espace d'inscription.`,
-      attachments: [
-        { filename: 'recu.pdf', path: path.join(GENERATED_DIR, docs.receipt.stored_name) },
-        { filename: 'badge.pdf', path: path.join(GENERATED_DIR, docs.badge.stored_name) },
-      ],
-    });
+    const ids = outcome.registrationIds || [outcome.registrationId];
+    for (const rid of ids) {
+      const docs = await issuePaymentDocuments(rid);
+      const r = await one('SELECT * FROM registrations WHERE id = ?', [rid]);
+      const event = await loadEvent(r.event_id);
+      await notify({
+        userId: r.user_id,
+        email: r.email,
+        subject: `Paiement confirmé — ${event.title}`,
+        body: `Votre inscription (${formatMoney(r.amount)}) est confirmée et payée (réf. ${r.transaction_ref}).\nVotre reçu et votre badge nominatif sont joints à ce message et disponibles dans votre espace d'inscription.`,
+        attachments: [
+          { filename: 'recu.pdf', path: path.join(GENERATED_DIR, docs.receipt.stored_name) },
+          { filename: 'badge.pdf', path: path.join(GENERATED_DIR, docs.badge.stored_name) },
+        ],
+      });
+    }
   }
   return outcome;
 }

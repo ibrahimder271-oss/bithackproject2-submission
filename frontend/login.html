@@ -31,6 +31,12 @@
             <p class="small muted mb-0" data-i18n="login_creds_sub">Connectez-vous avec votre compte universitaire ou externe.</p>
           </div>
 
+          <div id="login-role-box" class="field hidden">
+            <label for="login-role-select" data-i18n="login_role_label">Choisir un rôle (remplissage rapide)</label>
+            <select id="login-role-select"></select>
+            <span class="hint" data-i18n="login_role_hint">Sélectionnez un rôle pour remplir automatiquement l'e-mail et le mot de passe.</span>
+          </div>
+
           <div class="field">
             <label for="login-email"><span data-i18n="email">Adresse e-mail</span> *</label>
             <input id="login-email" name="email" type="email" required autocomplete="email" placeholder="prenom.nom@univ-annaba.dz">

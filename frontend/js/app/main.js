@@ -50,8 +50,8 @@ async function dispatch() {
     await renderDashboard(ctx);
   } else if (route === '/events/new') {
     await renderEventForm(ctx);
-  } else if ((m = route.match(/^\/events\/(\d+)\/submissions$/))) {
-    await renderEventDetail(ctx, Number(m[1]), 'submissions');
+  } else if ((m = route.match(/^\/events\/(\d+)\/(submissions|requests|committee|closure|validate|registrations|program)$/))) {
+    await renderEventDetail(ctx, Number(m[1]), m[2]);
   } else if ((m = route.match(/^\/events\/(\d+)$/))) {
     await renderEventDetail(ctx, Number(m[1]));
   } else if ((m = route.match(/^\/submit\/([^/]+)$/))) {

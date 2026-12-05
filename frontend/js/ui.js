@@ -53,10 +53,17 @@ export function submissionStatusChip(status) {
 }
 
 export function cfpBadge(ev) {
+  if (ev.status === 'cancelled') return { label: tl('eventStatus', 'cancelled'), tone: 'danger' };
+  if (ev.status === 'postponed') return { label: tl('eventStatus', 'postponed'), tone: 'warn' };
   if (ev.status === 'closed') return { label: tl('cfp', 'finished'), tone: 'info' };
   if (ev.cfp_state === 'open') return { label: tl('cfp', 'open'), tone: 'ok' };
   if (ev.cfp_state === 'upcoming') return { label: tl('cfp', 'upcoming'), tone: 'warn' };
   return { label: tl('cfp', 'closed'), tone: '' };
+}
+
+export function displayEventType(ev) {
+  if (ev?.type === 'autre' && ev?.custom_type) return ev.custom_type;
+  return tl('eventType', ev?.type);
 }
 
 export const EVENT_COVER_PRESETS = [

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collaborations &amp; Compétitions étudiantes — UBMA Annaba</title>
+  <meta name="description" content="Partenariats inter-universitaires, co-organisation d'événements et grandes compétitions étudiantes à l'UBMA Annaba.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/collaborations.js"></script>
+</head>
+<body>
+  <header class="site-header" id="site-header"></header>
+
+  <main id="main" tabindex="-1">
+    <section class="page-banner">
+      <div class="page-banner-inner">
+        <nav aria-label="Fil d'Ariane" class="breadcrumb">
+          <a href="/" data-i18n="home">Accueil</a>
+          <span aria-hidden="true">›</span>
+          <span data-i18n="nav_collab">Collaborations &amp; Compétitions</span>
+        </nav>
+        <h1 class="mb-0">Collaborations Inter-Universitaires &amp; Compétitions Étudiantes</h1>
+        <p class="muted mb-0">Espace ouvert aux universités partenaires, laboratoires, entreprises et clubs étudiants pour co-organiser hackathons, olympiades, conférences et grands défis.</p>
+      </div>
+    </section>
+
+    <div class="container stack">
+      <section class="stack-sm">
+        <div class="row between">
+          <div>
+            <h2 class="mb-0">Grandes Compétitions &amp; Événements Collaboratifs Ouverts</h2>
+            <p class="small muted mb-0">Hackathons, olympiades et challenges ouverts aux étudiants et partenaires inter-universitaires.</p>
+          </div>
+          <a href="#propose-collab" class="btn sm">Proposer un partenariat / compétition</a>
+        </div>
+        <div id="competitions-grid" class="grid-2">
+          <div class="card muted" data-i18n="loading">Chargement…</div>
+        </div>
+      </section>
+
+      <section class="stack-sm">
+        <h2 class="mb-0">Partenariats &amp; Collaborations Approuvées</h2>
+        <div id="collaborations-list" class="grid-2"></div>
+      </section>
+
+      <section id="partners-strip" class="stack-sm hidden">
+        <h2 class="mb-0">Co-organisateurs &amp; Sponsors associés</h2>
+        <div id="partners-grid" class="grid-3"></div>
+      </section>
+
+      <section id="propose-collab" class="card stack">
+        <div>
+          <h2 class="mb-0">Proposer une collaboration ou une compétition étudiante avec l'UBMA</h2>
+          <p class="small muted mb-0">Une autre université, un laboratoire, une entreprise ou un club peut soumettre une proposition d'événement conjoint ; elle est examinée par le Rectorat (N3) et les Facultés (N2).</p>
+        </div>
+
+        <form id="collab-form" class="stack-sm">
+          <div class="form-grid">
+            <div class="field">
+              <label for="c-kind">Nature du projet *</label>
+              <select id="c-kind" name="kind" required>
+                <option value="student_competition">Grande compétition / Hackathon étudiant</option>
+                <option value="university_collab">Collaboration inter-universitaire (colloque, école, séminaire)</option>
+                <option value="partnership">Partenariat institutionnel / Sponsoring</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="c-org-type">Type d'organisme *</label>
+              <select id="c-org-type" name="organization_type" required>
+                <option value="university">Université / École supérieure</option>
+                <option value="research_lab">Laboratoire / Centre de recherche</option>
+                <option value="student_club">Club scientifique étudiant</option>
+                <option value="enterprise">Entreprise / Sponsor</option>
+                <option value="other">Autre organisme</option>
+              </select>
+            </div>
+            <div class="field field-full">
+              <label for="c-title">Titre de la collaboration ou compétition *</label>
+              <input id="c-title" name="title" type="text" required minlength="5" maxlength="250" placeholder="Ex : Olympiades Nationales d'IA Étudiante 2027">
+            </div>
+            <div class="field">
+              <label for="c-org-name">Université ou organisme partenaire *</label>
+              <input id="c-org-name" name="organization_name" type="text" required minlength="2" maxlength="200" placeholder="Ex : Université de Constantine 2">
+            </div>
+            <div class="field">
+              <label for="c-city">Ville / Pays</label>
+              <input id="c-city" name="city_country" type="text" maxlength="150" placeholder="Ex : Constantine, Algérie">
+            </div>
+            <div class="field">
+              <label for="c-contact-name">Nom du responsable / contact *</label>
+              <input id="c-contact-name" name="contact_name" type="text" required minlength="3" maxlength="150">
+            </div>
+            <div class="field">
+              <label for="c-contact-email">E-mail officiel *</label>
+              <input id="c-contact-email" name="contact_email" type="email" required>
+            </div>
+            <div class="field">
+              <label for="c-phone">Téléphone (optionnel)</label>
+              <input id="c-phone" name="contact_phone" type="tel" maxlength="30">
+            </div>
+            <div class="field">
+              <label for="c-dates">Période envisagée</label>
+              <input id="c-dates" name="proposed_dates" type="text" maxlength="150" placeholder="Ex : Mai 2027 (3 jours)">
+            </div>
+            <div class="field">
+              <label for="c-participants">Nombre estimé de participants / étudiants</label>
+              <input id="c-participants" name="expected_participants" type="number" min="1" max="50000" placeholder="Ex : 300">
+            </div>
+            <div class="field">
+              <label for="c-prizes">Prix, lots ou contributions prévues</label>
+              <input id="c-prizes" name="prizes_or_contribution" type="text" maxlength="400" placeholder="Ex : Jury conjoint, trophées, financement 100 000 DZD">
+            </div>
+            <div class="field field-full">
+              <label for="c-desc">Description détaillée du projet et modalités *</label>
+              <textarea id="c-desc" name="description" required minlength="15" maxlength="4000"></textarea>
+            </div>
+            <div class="field field-full">
+              <label for="c-obj">Objectifs pédagogiques / scientifiques (optionnel)</label>
+              <textarea id="c-obj" name="objectives" maxlength="2000"></textarea>
+            </div>
+          </div>
+
+          <div id="collab-feedback"></div>
+          <div class="row end">
+            <button type="submit" class="btn lg" id="collab-submit-btn">Envoyer la proposition à l'UBMA</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

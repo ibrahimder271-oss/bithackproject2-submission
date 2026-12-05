@@ -1,7 +1,7 @@
 import { api, formatDateRange, formatDateTime, formatMoney } from './api.js';
 import { getLang, onLangChange, t, tl, translateStaticDom } from './i18n.js';
 import { initShell, setSubbar } from './shell.js';
-import { cfpBadge, esc, eventCoverUrl, qs } from './ui.js';
+import { cfpBadge, displayEventType, esc, qs, toast } from './ui.js';
 
 let loadedEvent = null;
 
@@ -40,8 +40,12 @@ function renderPublicEvent(ev) {
     : `<p class="muted">${esc(t('ev_program_empty'))}</p>`;
 
   const committeeHtml = ev.committee?.length
-    ? `<ul class="list-plain">${ev.committee.map((m) => `
-        <li><strong>${esc(m.full_name)}</strong> — <span class="muted">${esc(m.affiliation)}</span> <span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span></li>`).join('')}</ul>`
+    ? `<ul class="list-plain">${ev.committee.map((m) => {
+        const nameHtml = m.committee === 'scientific' && m.user_id
+          ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>`
+          : `<strong>${esc(m.full_name)}</strong>`;
+        return `<li>${nameHtml} — <span class="muted">${esc(m.affiliation)}</span> <span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span></li>`;
+      }).join('')}</ul>`
     : `<p class="muted">${esc(t('none'))}</p>`;
 
   const feesHtml = ['presenter', 'listener', 'student'].map((cat) => {
@@ -71,32 +75,75 @@ function renderPublicEvent(ev) {
     ? `<section class="card"><h2>${esc(t('ev_publications'))}</h2><ul class="list-plain">${pubs.join('')}</ul></section>`
     : '';
 
+  const partnersHtml = ev.partners?.length
+    ? `<section class="card"><h2>Co-organisateurs &amp; Sponsors</h2><ul class="list-plain">${ev.partners.map((p) => `
+        <li class="row between">
+          <span><strong>${esc(p.name)}</strong>${p.website ? ` · <a href="${esc(p.website)}" target="_blank" rel="noopener">Site</a>` : ''}</span>
+          <span class="chip ${p.kind === 'co_organizer' ? 'brand' : 'info'}">${esc(p.kind === 'co_organizer' ? 'Co-organisateur' : 'Sponsor')}</span>
+        </li>`).join('')}</ul></section>`
+    : '';
+
+  const awardsHtml = ev.awards?.length
+    ? `<section class="card"><h2>Prix &amp; Distinctions scientifiques</h2><ul class="list-plain">${ev.awards.map((a) => `
+        <li><span class="chip ok">${esc(a.award === 'best_paper' ? 'Meilleure communication' : 'Meilleur poster')}</span> <strong>${esc(a.title)}</strong> — <span class="muted">${esc(a.author_name || '')}</span></li>`).join('')}</ul></section>`
+    : '';
+
+  const compHtml = ev.is_competition
+    ? `<section class="card stack-sm">
+        <h2>Compétition étudiante &amp; Collaboration inter-universitaire</h2>
+        ${ev.partner_universities ? `<p class="mb-0"><strong>Universités &amp; partenaires :</strong> ${esc(ev.partner_universities)}</p>` : ''}
+        ${ev.competition_prizes ? `<p class="mb-0"><strong>Prix &amp; distinctions :</strong> ${esc(ev.competition_prizes)}</p>` : ''}
+        ${ev.competition_rules ? `<p class="small muted mb-0"><strong>Règlement :</strong> ${esc(ev.competition_rules)}</p>` : ''}
+      </section>`
+    : '';
+
+  const surveyHtml = ev.status === 'closed'
+    ? `<section class="card stack-sm" id="survey-section">
+        <div class="row between">
+          <h2 class="mb-0">Questionnaire de satisfaction</h2>
+          ${ev.survey?.count ? `<span class="chip ok mono">${esc(ev.survey.avg_overall)} / 5 (${ev.survey.count} avis)</span>` : ''}
+        </div>
+        <form id="public-survey-form" class="form-grid">
+          <div class="field"><label for="sv-ov">Satisfaction globale (1–5)</label><select id="sv-ov" name="overall_rating"><option value="5">5 — Excellent</option><option value="4">4 — Très bien</option><option value="3">3 — Bien</option><option value="2">2 — Moyen</option><option value="1">1 — À améliorer</option></select></div>
+          <div class="field"><label for="sv-org">Organisation (1–5)</label><select id="sv-org" name="org_rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></div>
+          <div class="field"><label for="sv-sci">Contenu scientifique (1–5)</label><select id="sv-sci" name="scientific_rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></div>
+          <div class="field field-full"><label for="sv-com">Commentaire (optionnel)</label><input id="sv-com" name="comment" type="text" maxlength="500" placeholder="Votre retour sur la manifestation..."></div>
+          <div id="sv-msg" class="field-full"></div>
+          <div class="field-full row end"><button type="submit" class="btn outline sm">Envoyer mon avis</button></div>
+        </form>
+      </section>`
+    : '';
+
+  const statusBanner = ev.status === 'cancelled'
+    ? `<div class="alert danger"><strong>Manifestation annulée</strong>${ev.cancel_reason ? ` — ${esc(ev.cancel_reason)}` : ''}</div>`
+    : ev.status === 'postponed'
+      ? `<div class="alert warn"><strong>Manifestation reportée</strong>${ev.cancel_reason ? ` — ${esc(ev.cancel_reason)}` : ''}</div>`
+      : '';
+
   return `<section class="hero">
-    <div class="inner hero-cover-grid">
-      <div>
-        <div class="row mb-1">
-          <span class="chip brand">${esc(tl('eventType', ev.type))}</span>
-          <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
-          <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
-        </div>
-        <h1>${esc(displayTitle)}</h1>
-        ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
-        <div class="meta">
-          <span>${esc(dateRange)}</span>
-          <span>${esc(ev.location || t('none'))}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
-          <span>${esc(ev.entity_name)}</span>
-        </div>
-        <div class="actions">
-          ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
-          ${cfpOpen ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">${esc(t('ev_submit_btn'))}</a>` : ''}
-        </div>
+    ${ev.cover_image ? `<img class="hero-bg-img" src="${esc(ev.cover_image)}" alt=""><div class="hero-bg-scrim" aria-hidden="true"></div>` : ''}
+    <div class="inner">
+      <div class="row mb-1">
+        <span class="chip brand">${esc(displayEventType(ev))}</span>
+        <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
+        ${ev.is_competition ? '<span class="chip ok">Compétition étudiante</span>' : ''}
+        <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
       </div>
-      <div class="hero-cover-frame">
-        <img src="${esc(eventCoverUrl(ev))}" alt="${esc(displayTitle)}">
+      <h1>${esc(displayTitle)}</h1>
+      ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
+      <div class="meta">
+        <span>${esc(dateRange)}</span>
+        <span>${esc(ev.location || t('none'))}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
+        <span>${esc(ev.entity_name)}</span>
+      </div>
+      <div class="actions">
+        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
+        ${cfpOpen ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">${esc(t('ev_submit_btn'))}</a>` : ''}
       </div>
     </div>
   </section>
   <div class="container">
+    ${statusBanner ? `<div class="mb-2">${statusBanner}</div>` : ''}
     <div class="layout-side">
       <div class="stack">
         <section class="card">
@@ -104,10 +151,13 @@ function renderPublicEvent(ev) {
           <p>${esc(displayDesc || t('none'))}</p>
           ${ev.objectives ? `<div><h3>${esc(t('ev_objectives'))}</h3><p>${esc(ev.objectives)}</p></div>` : ''}
         </section>
+        ${compHtml}
+        ${awardsHtml}
         ${speakersHtml ? `<section class="card"><h2>Conférenciers invités</h2>${speakersHtml}</section>` : ''}
         <section class="card"><h2>${esc(t('ev_themes'))}</h2>${themesHtml}</section>
         <section class="card"><h2>${esc(t('ev_program'))}</h2>${programHtml}</section>
         <section class="card"><h2>${esc(t('ev_committee'))}</h2>${committeeHtml}</section>
+        ${surveyHtml}
       </div>
       <aside class="stack">
         <section class="card">
@@ -125,8 +175,10 @@ function renderPublicEvent(ev) {
           <h2>${esc(t('ev_fees'))}</h2>
           <ul class="list-plain">${feesHtml}</ul>
         </section>
+        ${partnersHtml}
         ${accHtml}
         ${pubHtml}
+        ${regOpen ? `<a class="btn lg block" href="/register.html?event=${slugEnc}">${esc(t('ev_register_btn'))}</a>` : ''}
         ${ev.organizer_name ? `<p class="small muted">${esc(t('ev_organizer'))} : ${esc(ev.organizer_name)}</p>` : ''}
       </aside>
     </div>
@@ -141,8 +193,33 @@ async function ensureEventAndRender(page, slug) {
   const lang = getLang();
   const titleText = (lang === 'en' && loadedEvent.title_en) ? loadedEvent.title_en : loadedEvent.title;
   document.title = `${titleText} — UBMA`;
-  setSubbar(`${tl('eventType', loadedEvent.type)} · ${titleText}`, `${formatDateRange(loadedEvent.start_date, loadedEvent.end_date)} · ${tl('eventFormat', loadedEvent.format || 'presential')}`);
+  setSubbar(`${displayEventType(loadedEvent)} · ${titleText}`, `${formatDateRange(loadedEvent.start_date, loadedEvent.end_date)} · ${tl('eventFormat', loadedEvent.format || 'presential')}`);
   page.innerHTML = renderPublicEvent(loadedEvent);
+
+  const svForm = qs('#public-survey-form', page);
+  if (svForm) {
+    svForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(svForm);
+      const msgEl = qs('#sv-msg', page);
+      try {
+        await api(`/api/public/events/${encodeURIComponent(slug)}/survey`, {
+          method: 'POST',
+          body: {
+            overall_rating: Number(fd.get('overall_rating')),
+            org_rating: Number(fd.get('org_rating')),
+            scientific_rating: Number(fd.get('scientific_rating')),
+            comment: fd.get('comment') || null,
+          },
+        });
+        msgEl.innerHTML = `<div class="alert ok">Merci pour votre évaluation !</div>`;
+        toast('Avis enregistré', 'ok');
+        svForm.querySelector('button[type="submit"]').disabled = true;
+      } catch (err) {
+        msgEl.innerHTML = `<div class="alert danger">${esc(err.message)}</div>`;
+      }
+    });
+  }
 }
 
 async function boot() {

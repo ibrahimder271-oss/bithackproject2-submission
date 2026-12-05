@@ -52,12 +52,42 @@
         </form>
       </div>
 
-      <div class="row" role="group" aria-label="Filtres" id="filter-chips">
-        <button type="button" class="filter-chip" data-filter="all" aria-pressed="true">Tous</button>
-        <button type="button" class="filter-chip" data-filter="open" aria-pressed="false" data-i18n="filter_open">Appels ouverts</button>
-        <button type="button" class="filter-chip" data-filter="conf" aria-pressed="false" data-i18n="filter_conf">Conférences</button>
-        <button type="button" class="filter-chip" data-filter="workshop" aria-pressed="false" data-i18n="filter_workshop">Journées &amp; Workshops</button>
-        <button type="button" class="filter-chip" data-filter="closed" aria-pressed="false" data-i18n="filter_closed">Clôturés</button>
+      <div class="row between" id="agenda-toolbar">
+        <div class="row" role="group" aria-label="Filtres" id="filter-chips">
+          <button type="button" class="filter-chip" data-filter="all" aria-pressed="true">Tous</button>
+          <button type="button" class="filter-chip" data-filter="open" aria-pressed="false" data-i18n="filter_open">Appels ouverts</button>
+          <button type="button" class="filter-chip" data-filter="conf" aria-pressed="false" data-i18n="filter_conf">Conférences</button>
+          <button type="button" class="filter-chip" data-filter="workshop" aria-pressed="false" data-i18n="filter_workshop">Journées &amp; Workshops</button>
+          <button type="button" class="filter-chip" data-filter="competition" aria-pressed="false">Compétitions &amp; Collabs</button>
+          <button type="button" class="filter-chip" data-filter="closed" aria-pressed="false" data-i18n="filter_closed">Clôturés</button>
+        </div>
+        <div class="row">
+          <button type="button" class="btn outline sm" id="view-toggle-btn" data-view="grid">Vue agenda consolidé</button>
+          <a href="/collaborations" class="btn outline sm">Collaborations &amp; Compétitions →</a>
+        </div>
+      </div>
+
+      <div class="form-grid card card-compact" id="agenda-filters">
+        <div class="field">
+          <label for="filter-faculty">Faculté (Agenda EV-04)</label>
+          <select id="filter-faculty">
+            <option value="">Toutes les facultés</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-type">Type de manifestation</label>
+          <select id="filter-type">
+            <option value="">Tous les types</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-from">À partir du</label>
+          <input id="filter-from" type="date">
+        </div>
+        <div class="field">
+          <label for="filter-to">Jusqu'au</label>
+          <input id="filter-to" type="date">
+        </div>
       </div>
 
       <div id="events-grid" class="grid-2">

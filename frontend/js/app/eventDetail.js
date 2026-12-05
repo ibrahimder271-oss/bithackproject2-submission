@@ -1,9 +1,10 @@
 import { api, formatDateRange, formatDateTime, formatMoney } from '../api.js';
 import { t, tl } from '../i18n.js';
 import { icon } from '../icons.js';
-import { debounce, esc, eventStatusChip, formatErrorAlert, qs, qsa, renderTimeline, toast } from '../ui.js';
+import { debounce, displayEventType, esc, eventStatusChip, formatErrorAlert, qs, qsa, renderTimeline, toast } from '../ui.js';
 import { bindEventForm, buildEventFormHtml } from './eventForm.js';
 import { renderChairTab } from './chair.js';
+import { renderRequestsTab } from './requestsTriage.js';
 
 export async function renderEventDetail({ session, container }, eventId, initialTab = null) {
   let activeTab = initialTab;
@@ -12,7 +13,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
     try {
       const data = await api(`/api/events/${eventId}`);
       const {
-        event: ev, themes, fees, criteria, accommodation, speakers = [],
+        event: ev, themes, fees, criteria, accommodation, speakers = [], partners = [], survey = null,
         validations, committee, counts, circuit = [], warnings = {}, timeline, w4_timeline: w4, log, access,
       } = data;
 
@@ -21,6 +22,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
       const canSeeSubmissions = (access.chair || access.manage) && ['validated', 'closed'].includes(ev.status);
       const canEditProgram = (access.manage || access.chair) && ['validated', 'closed'].includes(ev.status);
       const canManageCommittee = access.manage && ['validated', 'n2_approved', 'n1_approved', 'submitted', 'draft', 'returned'].includes(ev.status);
+      const canSeeRequests = access.requestsRead || access.requestsTriage || access.aiTriage || access.batchValidateN2 || access.batchValidateN3 || access.manage;
 
       if (!activeTab) {
         activeTab = (canEdit && ['draft', 'returned'].includes(ev.status)) ? 'edit' : 'overview';
@@ -37,6 +39,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
         ...(canEdit ? [{ id: 'edit', label: t('evd_tab_edit') }] : []),
         ...(canValidate ? [{ id: 'validate', label: valLabel }] : []),
         ...(access.manage || access.chair ? [{ id: 'committee', label: t('evd_tab_committee', { n: committee.length }) }] : []),
+        ...(canSeeRequests ? [{ id: 'requests', label: t('evd_tab_requests', { n: counts?.pending_requests ?? counts?.total_requests ?? 0 }) }] : []),
         ...(canSeeSubmissions ? [{ id: 'submissions', label: t('evd_tab_submissions', { n: counts?.submissions || 0 }) }] : []),
         ...(canEditProgram ? [{ id: 'program', label: t('evd_tab_program') }] : []),
         ...(access.registrationsRead ? [{ id: 'registrations', label: t('evd_tab_registrations', { n: counts?.registrations || 0 }) }] : []),
@@ -53,15 +56,21 @@ export async function renderEventDetail({ session, container }, eventId, initial
         <div class="row between">
           <div class="stack-sm">
             <div class="row">
-              <span class="chip brand">${esc(tl('eventType', ev.type))}</span>
+              <span class="chip brand">${esc(displayEventType(ev))}</span>
               <span class="chip info">${esc(tl('eventFormat', ev.format || 'presential'))}</span>
+              ${ev.is_competition ? '<span class="chip ok">Compétition étudiante</span>' : ''}
               ${eventStatusChip(ev.status)}
               ${ev.budget_code ? `<span class="chip ok mono">${esc(ev.budget_code)}</span>` : ''}
             </div>
             <h1 class="mb-0">${esc(ev.title)}</h1>
             <div class="small muted">${esc(ev.entity_name)} · ${esc(ev.organizer_name)} · ${esc(formatDateRange(ev.start_date, ev.end_date))}</div>
           </div>
-          ${['validated', 'closed'].includes(ev.status) ? `<a href="/e/${encodeURIComponent(ev.slug)}" target="_blank" rel="noopener" class="btn outline sm">${esc(t('evd_public_page'))}</a>` : ''}
+          <div class="row">
+            ${canEdit ? `<button type="button" class="btn outline sm" data-switch-tab="edit">Modifier fond &amp; infos</button>` : ''}
+            ${canEditProgram ? `<button type="button" class="btn outline sm" data-switch-tab="program">Horaires &amp; liens visio</button>` : ''}
+            ${access.manage ? `<button type="button" id="ev-duplicate-btn" class="btn outline sm">Dupliquer (EV-09)</button>` : ''}
+            ${['validated', 'closed', 'postponed'].includes(ev.status) ? `<a href="/e/${encodeURIComponent(ev.slug)}" target="_blank" rel="noopener" class="btn outline sm">${esc(t('evd_public_page'))}</a>` : ''}
+          </div>
         </div>
         <div class="tabs" role="tablist">
           ${tabs.map((tab) => `<button type="button" class="tab-btn${tab.id === activeTab ? ' active' : ''}" data-tab="${tab.id}">${esc(tab.label)}</button>`).join('')}
@@ -120,6 +129,39 @@ export async function renderEventDetail({ session, container }, eventId, initial
                   </li>`).join('')}
                 </ul>
               </section>` : ''}
+
+            <section class="card stack-sm">
+              <div class="row between">
+                <h3 class="mb-0">Co-organisateurs &amp; Sponsors (Bonus) — ${partners.length}</h3>
+              </div>
+              <div class="stack-sm">
+                ${partners.map((p) => `<div class="card-soft row between">
+                  <div><strong>${esc(p.name)}</strong> <span class="chip">${p.kind === 'co_organizer' ? 'Co-organisateur' : 'Sponsor'}</span> <span class="mono small">${esc(formatMoney(p.contribution_amount || 0))}</span></div>
+                  ${access.manage ? `<button type="button" class="btn outline sm del-partner" data-pid="${p.id}">${esc(t('remove'))}</button>` : ''}
+                </div>`).join('') || `<p class="small muted mb-0">${esc(t('none'))}</p>`}
+              </div>
+              ${access.manage ? `<form id="partner-form" class="form-grid mt-1">
+                <input id="pt-name" type="text" placeholder="Nom organisme / sponsor *" required>
+                <select id="pt-kind"><option value="co_organizer">Co-organisateur</option><option value="sponsor">Sponsor</option></select>
+                <input id="pt-amt" type="number" min="0" step="100" placeholder="Contribution DZD (opt.)">
+                <input id="pt-web" type="url" placeholder="Site web https://... (opt.)">
+                <button type="submit" class="btn outline sm">+ Ajouter partenaire</button>
+              </form>` : ''}
+            </section>
+
+            ${access.manage && !['closed', 'cancelled'].includes(ev.status) ? `
+              <section class="card stack-sm">
+                <h3 class="mb-0">Annulation ou report (EV-10)</h3>
+                <form id="status-change-form" class="form-grid">
+                  <select id="sc-action" name="action"><option value="postpone">Reporter l'événement</option><option value="cancel">Annuler l'événement</option></select>
+                  <input id="sc-reason" name="reason" type="text" minlength="5" required placeholder="Motif officiel * (notifie tous les inscrits/auteurs)">
+                  <input id="sc-start" name="new_start_date" type="date" placeholder="Nouvelle date début (si report)">
+                  <input id="sc-end" name="new_end_date" type="date" placeholder="Nouvelle date fin (si report)">
+                  <button type="submit" class="btn danger sm">Appliquer &amp; notifier</button>
+                </form>
+              </section>` : ''}
+
+            ${survey?.count ? `<div class="alert info small">Satisfaction participants : <strong class="mono">${esc(survey.avg_overall)} / 5</strong> (${survey.count} réponse(s)).</div>` : ''}
 
             ${validations.length ? `
               <section class="card stack-sm">
@@ -195,7 +237,10 @@ export async function renderEventDetail({ session, container }, eventId, initial
             </label>
           </div>
           <div class="field">
-            <label for="val-opinion">${esc(t('evd_val_opinion'))}</label>
+            <div class="row between">
+              <label for="val-opinion">${esc(t('evd_val_opinion'))}</label>
+              <button type="button" id="val-ai-assist" class="btn outline sm">${esc(t('val_ai_assist_btn'))}</button>
+            </div>
             <textarea id="val-opinion" name="opinion" required minlength="10"></textarea>
           </div>
           ${!isFinal ? `
@@ -225,9 +270,9 @@ export async function renderEventDetail({ session, container }, eventId, initial
                 <thead><tr><th>${esc(t('full_name'))}</th><th>Comité</th><th>${esc(t('role_label'))}</th><th>${esc(t('institution'))}</th><th>${esc(t('status'))}</th>${canManageCommittee ? '<th></th>' : ''}</tr></thead>
                 <tbody>
                   ${committee.map((m) => `<tr>
-                    <td><strong>${esc(m.full_name)}</strong>${m.email ? `<div class="mono small muted">${esc(m.email)}</div>` : ''}</td>
+                    <td>${m.committee === 'scientific' && m.user_id ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" target="_blank" rel="noopener" class="committee-link"><strong>${esc(m.full_name)}</strong></a>` : `<strong>${esc(m.full_name)}</strong>`}${m.email ? `<div class="mono small muted">${esc(m.email)}</div>` : ''}</td>
                     <td class="small">${esc(m.committee === 'organization' ? 'Organisation' : 'Scientifique')}</td>
-                    <td><span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span></td>
+                    <td><span class="chip ${['chair', 'org_chair'].includes(m.role) ? 'brand' : ''}">${esc(tl('committeeRole', m.role))}</span>${m.specialty ? `<div class="small muted mt-1">${esc(m.specialty)}</div>` : ''}</td>
                     <td class="small">${esc(m.affiliation)}</td>
                     <td>${m.accepted_at ? `<span class="chip ok">${esc(t('active_label'))}</span>` : `<span class="chip warn">${esc(t('invited_label'))}</span>`}</td>
                     ${canManageCommittee ? `<td><button type="button" class="btn outline sm del-member" data-mid="${m.id}">${esc(t('remove'))}</button></td>` : ''}
@@ -262,11 +307,14 @@ export async function renderEventDetail({ session, container }, eventId, initial
               <div class="field"><label for="com-email">${esc(t('email'))} *</label><input id="com-email" name="email" type="email" required></div>
               <div class="field"><label for="com-name">${esc(t('full_name'))} *</label><input id="com-name" name="full_name" type="text" required minlength="3"></div>
               <div class="field"><label for="com-aff">${esc(t('institution'))} *</label><input id="com-aff" name="affiliation" type="text" required minlength="2"></div>
+              <div class="field"><label for="com-spec">Spécialité / Domaine (ex : IA, Cybersécurité)</label><input id="com-spec" name="specialty" type="text" placeholder="Intelligence Artificielle, Sécurité..."></div>
               <label class="row"><input type="checkbox" id="com-ext" name="is_external" class="w-auto"> <span>${esc(t('evd_com_ext'))}</span></label>
               <div id="com-result"></div>
               <button type="submit" class="btn block">${esc(t('evd_com_btn'))}</button>
             </form>` : ''}
         </div>`;
+      } else if (activeTab === 'requests') {
+        bodyHtml = `<div id="requests-tab-root"><div class="card muted">${esc(t('loading'))}</div></div>`;
       } else if (activeTab === 'submissions') {
         bodyHtml = `<div id="chair-tab-root"><div class="card muted">${esc(t('loading'))}</div></div>`;
       } else if (activeTab === 'program') {
@@ -280,7 +328,10 @@ export async function renderEventDetail({ session, container }, eventId, initial
             <div id="speakers-list" class="stack-sm">
               ${spList.map((sp) => `<div class="card-soft row between">
                 <div><strong>${esc(sp.full_name)}</strong> <span class="small muted">(${esc(sp.affiliation)})</span> — « ${esc(sp.talk_title)} » <span class="chip">${esc(sp.delivery_mode === 'remote' ? 'À distance' : 'Sur place')}</span></div>
-                <button type="button" class="btn outline sm del-speaker" data-spid="${sp.id}">${esc(t('remove'))}</button>
+                <div class="row">
+                  <button type="button" class="btn outline sm visa-letter-btn" data-spid="${sp.id}">Lettre Visa PDF</button>
+                  <button type="button" class="btn outline sm del-speaker" data-spid="${sp.id}">${esc(t('remove'))}</button>
+                </div>
               </div>`).join('') || `<p class="small muted mb-0">${esc(t('none'))}</p>`}
             </div>
             <form id="speaker-form" class="form-grid mt-1">
@@ -316,10 +367,11 @@ export async function renderEventDetail({ session, container }, eventId, initial
         bodyHtml = `<div class="stack">
           <div class="grid-4">
             <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_total'))}</div><div class="metric-val">${st.registered}</div></div></div>
-            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_paid'))}</div><div class="metric-val">${st.paid}</div></div></div>
+            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_paid'))}</div><div class="metric-val">${st.paid}${st.waitlisted ? ` (+${st.waitlisted} attente)` : ''}</div></div></div>
             <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_present'))}</div><div class="metric-val">${st.present} (${st.attendanceRate}%)</div></div></div>
-            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_revenue'))}</div><div class="metric-val mono">${esc(formatMoney(st.revenue))}</div></div></div>
+            <div class="card metric-card"><div><div class="small muted">${esc(t('evd_reg_revenue'))}</div><div class="metric-val mono">${st.revenue != null ? esc(formatMoney(st.revenue)) : '—'}</div></div></div>
           </div>
+          ${st.meals ? `<div class="alert info small">Logistique pauses-café &amp; repas (Bonus) : <strong>${st.meals.coffee_breaks || 0} pauses-café</strong> · <strong>${st.meals.meals_needed || 0} repas</strong> · ${(st.meals.byDietary || []).map((d) => `${d.need}: ${d.count}`).join(' · ')}${st.meals.accessibility_count ? ` · ${st.meals.accessibility_count} besoin(s) PMR/accessibilité` : ''}</div>` : ''}
           <div class="card stack-sm">
             <div class="row between">
               <h2 class="mb-0">${esc(t('evd_reg_list'))}</h2>
@@ -337,9 +389,9 @@ export async function renderEventDetail({ session, container }, eventId, initial
                     <td class="small">${esc(r.institution)}</td>
                     <td>${esc(tl('category', r.category))}</td>
                     <td class="small">${esc(r.attendance_mode === 'online' ? 'En ligne' : 'Présentiel')}</td>
-                    <td class="mono">${esc(formatMoney(r.amount))}</td>
+                    <td class="mono">${r.amount != null ? esc(formatMoney(r.amount)) : '—'}</td>
                     <td class="small">${r.residence_name ? `${esc(r.residence_name)} (${r.nights})` : esc(t('none'))}</td>
-                    <td><span class="chip ${r.status === 'paid' ? 'ok' : 'warn'}">${esc(r.status === 'paid' ? t('paid') : t('pending_short'))}</span></td>
+                    <td><span class="chip ${r.status === 'paid' ? 'ok' : r.status === 'waitlisted' ? 'info' : r.status === 'cancelled' ? 'danger' : 'warn'}">${esc(r.status === 'paid' ? t('paid') : r.status === 'waitlisted' ? "Liste d'attente" : r.status === 'cancelled' ? t('cancel') : t('pending_short'))}</span></td>
                     <td>${r.present ? `<span class="chip ok">${esc(t('present_label'))}</span>` : `<span class="chip">${esc(t('absent_label'))}</span>`}</td>
                   </tr>`).join('') || `<tr><td colspan="8" class="muted">${esc(t('reg_empty'))}</td></tr>`}
                 </tbody>
@@ -407,6 +459,77 @@ export async function renderEventDetail({ session, container }, eventId, initial
           load();
         });
       });
+      qsa('[data-switch-tab]', container).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.switchTab;
+          load();
+        });
+      });
+
+      qs('#ev-duplicate-btn', container)?.addEventListener('click', async () => {
+        try {
+          const out = await api(`/api/events/${ev.id}/duplicate`, { method: 'POST', body: {} });
+          toast('Nouvelle édition créée en brouillon (EV-09).', 'ok');
+          window.location.hash = `#/events/${out.id}`;
+        } catch (err) {
+          toast(err.message, 'danger');
+        }
+      });
+
+      qs('#partner-form', container)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api(`/api/events/${ev.id}/partners`, {
+            method: 'POST',
+            body: {
+              name: qs('#pt-name', container).value.trim(),
+              kind: qs('#pt-kind', container).value,
+              contribution_amount: Number(qs('#pt-amt', container).value || 0),
+              website: qs('#pt-web', container).value.trim() || null,
+            },
+          });
+          toast('Partenaire ajouté', 'ok');
+          await load();
+        } catch (err) {
+          toast(err.message, 'danger');
+        }
+      });
+
+      qsa('.del-partner', container).forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/api/events/${ev.id}/partners/${btn.dataset.pid}`, { method: 'DELETE' });
+            toast('Partenaire retiré', 'ok');
+            await load();
+          } catch (err) {
+            toast(err.message, 'danger');
+          }
+        });
+      });
+
+      qs('#status-change-form', container)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        try {
+          const out = await api(`/api/events/${ev.id}/status-change`, {
+            method: 'POST',
+            body: {
+              action: fd.get('action'),
+              reason: fd.get('reason'),
+              new_start_date: fd.get('new_start_date') || null,
+              new_end_date: fd.get('new_end_date') || null,
+            },
+          });
+          toast(`Statut mis à jour (${out.notified} personne(s) notifiée(s))`, 'ok');
+          await load();
+        } catch (err) {
+          toast(err.message, 'danger');
+        }
+      });
+
+      if (activeTab === 'requests') {
+        await renderRequestsTab(qs('#requests-tab-root', container), ev.id, session, () => load());
+      }
 
       if (activeTab === 'submissions') {
         await renderChairTab(qs('#chair-tab-root', container), ev.id, session);
@@ -424,6 +547,21 @@ export async function renderEventDetail({ session, container }, eventId, initial
 
       if (activeTab === 'validate') {
         const isFinal = access.validateN3 || (access.validateN2 && !circuit.includes('N3'));
+        const aiBtn = qs('#val-ai-assist', container);
+        if (aiBtn) {
+          aiBtn.addEventListener('click', async () => {
+            aiBtn.disabled = true;
+            try {
+              const brief = await api(`/api/events/${ev.id}/ai/validate-assist`);
+              qs('#val-opinion', container).value = access.validateN3 ? brief.suggested_n3_opinion : brief.suggested_n2_opinion;
+              toast(`Aide IA appliquée (maturité ${brief.readiness_score}%)`, 'ok');
+            } catch (err) {
+              toast(err.message, 'danger');
+            } finally {
+              aiBtn.disabled = false;
+            }
+          });
+        }
         qsa('#val-form .radio-card input', container).forEach((inp) => {
           inp.addEventListener('change', () => {
             qsa('#val-form .radio-card', container).forEach((c) => c.classList.remove('selected'));
@@ -486,8 +624,8 @@ export async function renderEventDetail({ session, container }, eventId, initial
             if (q.length < 2) { box.innerHTML = ''; return; }
             const res = await api(`/api/users/search?q=${encodeURIComponent(q)}`).catch(() => ({ users: [] }));
             box.innerHTML = (res.users || []).map((u) => `
-              <button type="button" class="demo-btn pick-user" data-email="${esc(u.email)}" data-name="${esc(u.full_name)}" data-aff="${esc(u.institution || 'UBMA')}">
-                <span><strong>${esc(u.full_name)}</strong> <span class="small muted">(${esc(u.email)})</span></span>
+              <button type="button" class="demo-btn pick-user" data-email="${esc(u.email)}" data-name="${esc(u.full_name)}" data-aff="${esc(u.institution || 'UBMA')}" data-spec="${esc(u.specialty || '')}">
+                <span><strong>${esc(u.full_name)}</strong> <span class="small muted">(${esc(u.email)})</span>${u.specialty ? `<div class="small muted">${esc(u.specialty)}</div>` : ''}</span>
                 <span class="chip">${esc(tl('role', u.role))}</span>
               </button>`).join('');
             qsa('.pick-user', box).forEach((b) => {
@@ -495,6 +633,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
                 qs('#com-email', container).value = b.dataset.email;
                 qs('#com-name', container).value = b.dataset.name;
                 qs('#com-aff', container).value = b.dataset.aff;
+                if (qs('#com-spec', container)) qs('#com-spec', container).value = b.dataset.spec || '';
                 qs('#com-ext', container).checked = false;
                 box.innerHTML = '';
               });
@@ -511,6 +650,7 @@ export async function renderEventDetail({ session, container }, eventId, initial
               email: fd.get('email'),
               full_name: fd.get('full_name'),
               affiliation: fd.get('affiliation'),
+              specialty: fd.get('specialty') || null,
               committee: fd.get('committee'),
               role: fd.get('role'),
               is_external: qs('#com-ext', container).checked,
@@ -555,11 +695,29 @@ export async function renderEventDetail({ session, container }, eventId, initial
             }
           });
         }
+        qsa('.visa-letter-btn', container).forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const res = await api(`/api/events/${ev.id}/speakers/${btn.dataset.spid}/letter`, { method: 'POST', body: {} });
+              toast("Lettre d'invitation générée", 'ok');
+              window.open(res.url, '_blank', 'noopener');
+              await load();
+            } catch (err) {
+              toast(err.message, 'danger');
+              btn.disabled = false;
+            }
+          });
+        });
         qsa('.del-speaker', container).forEach((btn) => {
           btn.addEventListener('click', async () => {
-            await api(`/api/events/${ev.id}/speakers/${btn.dataset.spid}`, { method: 'DELETE' });
-            toast(t('op_saved'), 'ok');
-            await load();
+            try {
+              await api(`/api/events/${ev.id}/speakers/${btn.dataset.spid}`, { method: 'DELETE' });
+              toast(t('op_saved'), 'ok');
+              await load();
+            } catch (err) {
+              toast(err.message, 'danger');
+            }
           });
         });
 

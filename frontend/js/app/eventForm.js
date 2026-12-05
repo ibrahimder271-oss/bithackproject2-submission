@@ -5,7 +5,7 @@ import { debounce, esc, EVENT_COVER_PRESETS, eventCoverUrl, formatErrorAlert, qs
 
 const EVENT_TYPES = [
   'conf_int', 'conf_nat', 'colloque_int', 'colloque_nat', 'ecole_thematique',
-  'journee_etude', 'seminaire', 'workshop', 'journee_doctorale', 'table_ronde',
+  'journee_etude', 'seminaire', 'workshop', 'journee_doctorale', 'table_ronde', 'autre',
 ];
 const EVENT_FORMATS = ['presential', 'hybrid', 'online'];
 
@@ -29,11 +29,15 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         <span id="ev-room-warning" class="small"></span>
       </div>
       <div class="row">
-        <button type="button" id="ev-save-btn" class="btn outline sm">${esc(t('evf_save_btn'))}</button>
+        <button type="button" id="ev-save-btn" class="${postVal ? 'btn' : 'btn outline'} sm">${esc(postVal ? 'Enregistrer les modifications' : t('evf_save_btn'))}</button>
         ${!postVal ? `<button type="button" id="ev-submit-btn" class="btn sm">${icon('check', 'icon')} ${esc(t('evf_submit_btn'))}</button>` : ''}
       </div>
     </div>
 
+    ${postVal ? `<div class="alert info row between small">
+      <span>Vous pouvez modifier librement l'arrière-plan, le titre, le format, les dates, les horaires d'appel, le lieu, la salle, les tarifs et les thèmes de la manifestation publiée.</span>
+      <button type="button" class="btn outline sm" data-switch-tab="program">Horaires &amp; liens visio →</button>
+    </div>` : ''}
     ${ev?.return_reason ? `<div class="alert danger"><strong>${esc(t('evd_return_reason'))}</strong> ${esc(ev.return_reason)}</div>` : ''}
     <div id="ev-form-warnings"></div>
     <div id="ev-form-error"></div>
@@ -49,9 +53,23 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         </div>
         <div class="field">
           <label for="f-format">Format (RG-16)</label>
-          <select id="f-format" name="format" ${postVal ? 'disabled' : ''}>
+          <select id="f-format" name="format">
             ${EVENT_FORMATS.map((k) => `<option value="${k}" ${(ev?.format || 'presential') === k ? 'selected' : ''}>${esc(tl('eventFormat', k))}</option>`).join('')}
           </select>
+        </div>
+        <div id="custom-type-fields" class="form-grid field-full${ev?.type === 'autre' ? '' : ' hidden'}">
+          <div class="field">
+            <label for="f-custom-type">Préciser le type personnalisé *</label>
+            <input id="f-custom-type" name="custom_type" type="text" maxlength="150" placeholder="Ex : Compétition étudiante, Hackathon, Forum..." value="${esc(ev?.custom_type || '')}">
+          </div>
+          <div class="field">
+            <label for="f-scope">Portée du circuit (RG-02)</label>
+            <select id="f-scope" name="scope" ${postVal ? 'disabled' : ''}>
+              <option value="local" ${(ev?.scope || 'local') === 'local' ? 'selected' : ''}>Locale (N1/N4 → N2)</option>
+              <option value="national" ${ev?.scope === 'national' ? 'selected' : ''}>Nationale (N1/N4 → N2 → N3)</option>
+              <option value="international" ${ev?.scope === 'international' ? 'selected' : ''}>Internationale (N1/N4 → N2 → N3)</option>
+            </select>
+          </div>
         </div>
         <div class="field field-full">
           <label for="f-entity">${esc(t('evf_entity'))}</label>
@@ -61,7 +79,7 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         </div>
         <div class="field field-full">
           <label for="f-title">${esc(t('evf_title_fr'))}</label>
-          <input id="f-title" name="title" type="text" required minlength="3" maxlength="250" ${postVal ? 'readonly' : ''} value="${esc(ev?.title || '')}">
+          <input id="f-title" name="title" type="text" required minlength="3" maxlength="250" value="${esc(ev?.title || '')}">
         </div>
         <div class="field field-full">
           <label for="f-title-en">${esc(t('evf_title_en'))}</label>
@@ -73,10 +91,10 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         </div>
         <div class="field field-full">
           <label for="f-obj">${esc(t('evf_obj'))}</label>
-          <textarea id="f-obj" name="objectives" ${postVal ? 'readonly' : ''}>${esc(ev?.objectives || '')}</textarea>
+          <textarea id="f-obj" name="objectives">${esc(ev?.objectives || '')}</textarea>
         </div>
         <div class="field field-full">
-          <label>Image de couverture (portail &amp; page événement)</label>
+          <label>Image d'arrière-plan de la bannière (remplace le fond dégradé sur la page publique &amp; le portail)</label>
           <input id="f-cover" name="cover_image" type="hidden" value="${esc(ev?.cover_image || '')}">
           <div class="cover-presets" id="cover-presets">
             ${EVENT_COVER_PRESETS.map((p) => `
@@ -86,13 +104,17 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
               </button>`).join('')}
           </div>
           <div class="row mt-1">
-            <div class="cover-upload-preview">
-              <img id="cover-preview-img" src="${esc(eventCoverUrl(ev || { type: 'conf_nat' }))}" alt="Aperçu couverture">
+            <div class="cover-upload-preview" id="cover-preview-box">
+              <img id="cover-preview-img" src="${esc(ev?.cover_image || '')}" alt="Aperçu arrière-plan" class="${ev?.cover_image ? '' : 'hidden'}">
+              <span class="cover-preview-caption" id="cover-preview-caption">${ev?.cover_image ? 'Image en arrière-plan' : 'Fond dégradé UBMA (par défaut)'}</span>
             </div>
             <div class="stack-sm">
-              <label class="btn outline sm w-auto pointer" for="f-cover-file">${icon('upload', 'icon')} Importer une image (PNG/JPG/WEBP)</label>
+              <div class="row">
+                <label class="btn outline sm w-auto pointer" for="f-cover-file">${icon('upload', 'icon')} Importer une photo (PNG/JPG/WEBP)</label>
+                <button type="button" id="cover-reset-btn" class="btn outline sm">Fond dégradé par défaut</button>
+              </div>
               <input id="f-cover-file" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only">
-              <span class="hint">Choisissez un visuel ci-dessus ou importez votre propre bannière (3 Mo max).</span>
+              <span class="hint">Choisissez un visuel, importez votre propre photo (3 Mo max) ou revenez au fond dégradé classique.</span>
             </div>
           </div>
         </div>
@@ -104,15 +126,15 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
       <div class="form-grid">
         <div class="field">
           <label for="f-start">${esc(t('evf_start'))}</label>
-          <input id="f-start" name="start_date" type="date" ${postVal ? 'readonly' : ''} value="${esc((ev?.start_date || '').slice(0, 10))}">
+          <input id="f-start" name="start_date" type="date" value="${esc((ev?.start_date || '').slice(0, 10))}">
         </div>
         <div class="field">
           <label for="f-end">${esc(t('evf_end'))}</label>
-          <input id="f-end" name="end_date" type="date" ${postVal ? 'readonly' : ''} value="${esc((ev?.end_date || '').slice(0, 10))}">
+          <input id="f-end" name="end_date" type="date" value="${esc((ev?.end_date || '').slice(0, 10))}">
         </div>
         <div class="field">
           <label for="f-loc">${esc(t('evf_loc'))}</label>
-          <input id="f-loc" name="location" type="text" ${postVal ? 'readonly' : ''} value="${esc(ev?.location || 'Université Badji Mokhtar - Annaba')}">
+          <input id="f-loc" name="location" type="text" value="${esc(ev?.location || 'Université Badji Mokhtar - Annaba')}">
         </div>
         <div class="field">
           <label for="f-room">${esc(t('evf_room'))}</label>
@@ -124,7 +146,11 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         </div>
         <div class="field">
           <label for="f-budget">${esc(t('evf_budget'))}</label>
-          <input id="f-budget" name="estimated_budget" type="number" min="0" step="100" ${postVal ? 'readonly' : ''} value="${esc(ev?.estimated_budget ?? '')}">
+          <input id="f-budget" name="estimated_budget" type="number" min="0" step="100" value="${esc(ev?.estimated_budget ?? '')}">
+        </div>
+        <div class="field">
+          <label for="f-actual-exp">Dépenses réelles engagées (DZD)</label>
+          <input id="f-actual-exp" name="actual_expenses" type="number" min="0" step="100" value="${esc(ev?.actual_expenses ?? '')}" placeholder="0">
         </div>
         <div class="field">
           <label for="f-cap">Capacité max présentiel (RG-10)</label>
@@ -132,11 +158,31 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
         </div>
         <div class="field">
           <label for="f-revs">${esc(t('evf_revs_per_sub'))}</label>
-          <input id="f-revs" name="reviewers_per_submission" type="number" min="1" max="5" ${postVal ? 'readonly' : ''} value="${esc(ev?.reviewers_per_submission ?? 2)}">
+          <input id="f-revs" name="reviewers_per_submission" type="number" min="1" max="5" value="${esc(ev?.reviewers_per_submission ?? 2)}">
         </div>
         <div class="field">
           <label for="f-auth-dl">Date limite inscription auteurs (RG-08)</label>
-          <input id="f-auth-dl" name="author_reg_deadline" type="date" ${postVal ? 'readonly' : ''} value="${esc((ev?.author_reg_deadline || '').slice(0, 10))}">
+          <input id="f-auth-dl" name="author_reg_deadline" type="date" value="${esc((ev?.author_reg_deadline || '').slice(0, 10))}">
+        </div>
+        <div class="field field-full">
+          <label class="row">
+            <input id="f-is-comp" name="is_competition" type="checkbox" class="w-auto" ${ev?.is_competition ? 'checked' : ''}>
+            <span>Compétition étudiante / Événement collaboratif inter-universitaire</span>
+          </label>
+        </div>
+        <div id="comp-fields" class="form-grid field-full${ev?.is_competition ? '' : ' hidden'}">
+          <div class="field field-full">
+            <label for="f-partner-unis">Universités / Partenaires associés</label>
+            <input id="f-partner-unis" name="partner_universities" type="text" maxlength="500" placeholder="Ex : Université Constantine 2, USTHB Alger..." value="${esc(ev?.partner_universities || '')}">
+          </div>
+          <div class="field">
+            <label for="f-comp-prizes">Prix et distinctions</label>
+            <input id="f-comp-prizes" name="competition_prizes" type="text" maxlength="2000" placeholder="Ex : 1er Prix 150 000 DZD..." value="${esc(ev?.competition_prizes || '')}">
+          </div>
+          <div class="field">
+            <label for="f-comp-rules">Règlement &amp; modalités</label>
+            <input id="f-comp-rules" name="competition_rules" type="text" maxlength="3000" placeholder="Ex : Équipes de 2 à 4 étudiants..." value="${esc(ev?.competition_rules || '')}">
+          </div>
         </div>
       </div>
     </section>
@@ -146,15 +192,15 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
       <div class="form-grid">
         <div class="field">
           <label for="f-cfp-open">${esc(t('ev_cfp_open'))} *</label>
-          <input id="f-cfp-open" name="cfp_open_date" type="datetime-local" ${postVal ? 'readonly' : ''} value="${esc(toLocalDateTimeInput(ev?.cfp_open_date))}">
+          <input id="f-cfp-open" name="cfp_open_date" type="datetime-local" value="${esc(toLocalDateTimeInput(ev?.cfp_open_date))}">
         </div>
         <div class="field">
           <label for="f-cfp-end">${esc(t('ev_cfp_deadline'))} *</label>
-          <input id="f-cfp-end" name="cfp_deadline" type="datetime-local" ${postVal ? 'readonly' : ''} value="${esc(toLocalDateTimeInput(ev?.cfp_deadline))}">
+          <input id="f-cfp-end" name="cfp_deadline" type="datetime-local" value="${esc(toLocalDateTimeInput(ev?.cfp_deadline))}">
         </div>
         <div class="field">
           <label for="f-rev-end">${esc(t('ev_review_deadline'))} *</label>
-          <input id="f-rev-end" name="review_deadline" type="datetime-local" ${postVal ? 'readonly' : ''} value="${esc(toLocalDateTimeInput(ev?.review_deadline))}">
+          <input id="f-rev-end" name="review_deadline" type="datetime-local" value="${esc(toLocalDateTimeInput(ev?.review_deadline))}">
         </div>
         <div class="field">
           <label for="f-subfmt">${esc(t('evf_subfmt'))}</label>
@@ -181,29 +227,29 @@ export function buildEventFormHtml(ev = null, { entities = [], rooms = [], theme
       <div class="grid-3">
         <div class="field">
           <label for="fee-pres">${esc(t('evf_fee_pres'))}</label>
-          <input id="fee-pres" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeMap.presenter ?? 5000)}">
+          <input id="fee-pres" type="number" min="0" value="${esc(feeMap.presenter ?? 5000)}">
         </div>
         <div class="field">
           <label for="fee-list">${esc(t('evf_fee_list'))}</label>
-          <input id="fee-list" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeMap.listener ?? 2500)}">
+          <input id="fee-list" type="number" min="0" value="${esc(feeMap.listener ?? 2500)}">
         </div>
         <div class="field">
           <label for="fee-stud">${esc(t('evf_fee_stud'))}</label>
-          <input id="fee-stud" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeMap.student ?? 1000)}">
+          <input id="fee-stud" type="number" min="0" value="${esc(feeMap.student ?? 1000)}">
         </div>
       </div>
       <div class="grid-3">
         <div class="field">
           <label for="fee-pres-on">Tarif en ligne — Présentateur (opt.)</label>
-          <input id="fee-pres-on" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeOnlineMap.presenter ?? '')}">
+          <input id="fee-pres-on" type="number" min="0" value="${esc(feeOnlineMap.presenter ?? '')}">
         </div>
         <div class="field">
           <label for="fee-list-on">Tarif en ligne — Auditeur (opt.)</label>
-          <input id="fee-list-on" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeOnlineMap.listener ?? '')}">
+          <input id="fee-list-on" type="number" min="0" value="${esc(feeOnlineMap.listener ?? '')}">
         </div>
         <div class="field">
           <label for="fee-stud-on">Tarif en ligne — Étudiant (opt.)</label>
-          <input id="fee-stud-on" type="number" min="0" ${postVal ? 'readonly' : ''} value="${esc(feeOnlineMap.student ?? '')}">
+          <input id="fee-stud-on" type="number" min="0" value="${esc(feeOnlineMap.student ?? '')}">
         </div>
       </div>
 
@@ -274,9 +320,16 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
       return v !== '' && v != null ? Number(v) : null;
     };
 
+    const evType = qs('#f-type', container).value;
     return {
-      type: qs('#f-type', container).value,
+      type: evType,
+      custom_type: evType === 'autre' ? (qs('#f-custom-type', container)?.value.trim() || null) : null,
+      scope: evType === 'autre' ? (qs('#f-scope', container)?.value || 'local') : undefined,
       format: qs('#f-format', container).value,
+      is_competition: Boolean(qs('#f-is-comp', container)?.checked),
+      partner_universities: qs('#f-partner-unis', container)?.value.trim() || null,
+      competition_prizes: qs('#f-comp-prizes', container)?.value.trim() || null,
+      competition_rules: qs('#f-comp-rules', container)?.value.trim() || null,
       title: qs('#f-title', container).value.trim(),
       title_en: qs('#f-title-en', container).value.trim() || null,
       cover_image: qs('#f-cover', container)?.value || null,
@@ -289,6 +342,7 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
       room_code: qs('#f-room', container).value || null,
       max_capacity: optNum('#f-cap'),
       estimated_budget: optNum('#f-budget'),
+      actual_expenses: optNum('#f-actual-exp') ?? 0,
       reviewers_per_submission: Number(qs('#f-revs', container).value || 2),
       author_reg_deadline: qs('#f-auth-dl', container).value || null,
       cfp_open_date: fromLocalDateTimeInput(qs('#f-cfp-open', container).value),
@@ -362,20 +416,38 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
   }, 1500);
 
   qs('#ev-form', container).addEventListener('input', debouncedSave);
+  qs('#f-type', container)?.addEventListener('change', (e) => {
+    qs('#custom-type-fields', container)?.classList.toggle('hidden', e.target.value !== 'autre');
+  });
+  qs('#f-is-comp', container)?.addEventListener('change', (e) => {
+    qs('#comp-fields', container)?.classList.toggle('hidden', !e.target.checked);
+  });
   ['#f-room', '#f-start', '#f-end'].forEach((s) => qs(s, container).addEventListener('change', checkRoom));
   checkRoom();
 
-  container.addEventListener('click', (e) => {
+  const syncCoverPreview = (url) => {
+    const hidden = qs('#f-cover', container);
+    const preview = qs('#cover-preview-img', container);
+    const caption = qs('#cover-preview-caption', container);
+    if (hidden) hidden.value = url || '';
+    if (preview) {
+      preview.src = url || '';
+      preview.classList.toggle('hidden', !url);
+    }
+    if (caption) caption.textContent = url ? 'Image en arrière-plan' : 'Fond dégradé UBMA (par défaut)';
+    qsa('.cover-preset-btn', container).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cover === url)));
+  };
+
+  qs('#ev-form', container).addEventListener('click', (e) => {
     if (e.target.closest('.remove-row')) e.target.closest('.row')?.remove();
     const presetBtn = e.target.closest('.cover-preset-btn');
     if (presetBtn) {
-      const url = presetBtn.dataset.cover;
-      const hidden = qs('#f-cover', container);
-      const preview = qs('#cover-preview-img', container);
-      if (hidden) hidden.value = url;
-      if (preview) preview.src = url;
-      qsa('.cover-preset-btn', container).forEach((b) => b.setAttribute('aria-pressed', String(b === presetBtn)));
-      if (currentId) debouncedSave();
+      syncCoverPreview(presetBtn.dataset.cover);
+      if (currentId) saveDraft(!postVal);
+    }
+    if (e.target.closest('#cover-reset-btn')) {
+      syncCoverPreview('');
+      if (currentId) saveDraft(!postVal);
     }
   });
 
@@ -392,11 +464,7 @@ export function bindEventForm({ container, existingId = null, eventStatus = 'dra
         const fd = new FormData();
         fd.set('file', file);
         const res = await api(`/api/events/${currentId}/cover`, { method: 'POST', body: fd });
-        const hidden = qs('#f-cover', container);
-        const preview = qs('#cover-preview-img', container);
-        if (hidden) hidden.value = res.cover_image;
-        if (preview) preview.src = res.cover_image;
-        qsa('.cover-preset-btn', container).forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        syncCoverPreview(res.cover_image);
         toast('Image de couverture enregistrée.', 'ok');
       } catch (err) {
         qs('#ev-form-error', container).innerHTML = formatErrorAlert(err);

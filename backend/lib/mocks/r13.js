@@ -37,3 +37,9 @@ export async function reserve(roomCode, startDate, endDate, holder, conn = null)
   );
   return { ok: true, reference };
 }
+
+/** Libère une réservation R13 existante (modification de salle ou de dates) */
+export async function release(reference, conn = null) {
+  if (!reference) return;
+  await exec('DELETE FROM mock_r13_reservations WHERE reference = ?', [reference], conn);
+}

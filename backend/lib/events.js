@@ -2,16 +2,24 @@ import { exec, nowSql, one, placeholders, query, tx } from './db.js';
 import { audit, eventLog } from './audit.js';
 import { notify, notifyUser } from './notify.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
-import { checkEventComplete } from './validation.js';
+import { checkEventComplete, checkEventDatesOrder } from './validation.js';
 import { canCreateEvent, loadEvent, validationCircuit } from './rbac.js';
 import { eventTimeline, closureTimeline } from './timeline.js';
 import { cached, invalidatePublic } from './cache.js';
-import { checkAvailability, reserve } from './mocks/r13.js';
+import { checkAvailability, release, reserve } from './mocks/r13.js';
 import { randomCode } from './tokens.js';
 import { accommodationOffers } from './registrations.js';
-import { EVENT_TYPE_LABELS, formatMoney } from './labels.js';
+import { eventTypeLabel, formatMoney } from './labels.js';
 
 const EDITABLE_ALWAYS = ['title_en', 'cover_image', 'description', 'description_en', 'submission_format'];
+// Champs modifiables par l'organisateur même après validation (hors type/entité/budget alloué/code budgétaire)
+const EDITABLE_POST_VAL = [
+  'custom_type', 'is_competition', 'competition_prizes', 'competition_rules', 'partner_universities',
+  'title', 'title_en', 'cover_image', 'description', 'description_en', 'objectives',
+  'format', 'start_date', 'end_date', 'location', 'room_code', 'max_capacity',
+  'estimated_budget', 'actual_expenses', 'budget_breakdown', 'cfp_open_date', 'cfp_deadline',
+  'review_deadline', 'author_reg_deadline', 'submission_format', 'reviewers_per_submission',
+];
 const DEFAULT_CRITERIA = [
   { label: 'Originalité', weight: 30 },
   { label: 'Qualité scientifique et méthodologie', weight: 40 },
@@ -90,11 +98,17 @@ export async function saveEvent(user, eventId, data, access, ip) {
   }
 
   const computedAuthorDeadline = data.author_reg_deadline ?? (data.start_date ? defaultAuthorRegDeadline(data.start_date) : undefined);
+  const resolvedScope = data.type === 'autre' && data.scope ? data.scope : typeRow.scope;
 
   const fields = {
     type: data.type,
-    scope: typeRow.scope,
+    custom_type: data.type === 'autre' ? (data.custom_type ?? null) : null,
+    scope: resolvedScope,
     format: data.format,
+    is_competition: data.is_competition === undefined ? undefined : (data.is_competition ? 1 : 0),
+    competition_prizes: data.competition_prizes,
+    competition_rules: data.competition_rules,
+    partner_universities: data.partner_universities,
     title: data.title,
     title_en: data.title_en,
     cover_image: data.cover_image,
@@ -108,6 +122,7 @@ export async function saveEvent(user, eventId, data, access, ip) {
     room_code: data.room_code,
     max_capacity: data.max_capacity,
     estimated_budget: data.estimated_budget,
+    actual_expenses: data.actual_expenses,
     budget_breakdown: data.budget_breakdown ? JSON.stringify(data.budget_breakdown) : undefined,
     cfp_open_date: data.cfp_open_date,
     cfp_deadline: data.cfp_deadline,
@@ -116,9 +131,21 @@ export async function saveEvent(user, eventId, data, access, ip) {
     submission_format: data.submission_format,
     reviewers_per_submission: data.reviewers_per_submission,
   };
-  const allowed = publicEditorOnly ? EDITABLE_ALWAYS : postValidation ? [...EDITABLE_ALWAYS, 'room_code', 'max_capacity'] : Object.keys(fields);
+  const allowed = publicEditorOnly ? EDITABLE_ALWAYS : postValidation ? EDITABLE_POST_VAL : Object.keys(fields);
   const entries = Object.entries(fields).filter(([k, v]) => allowed.includes(k) && v !== undefined);
   if (!event && !fields.entity_id) throw badRequest("L'entité organisatrice est obligatoire.");
+
+  if (!publicEditorOnly && postValidation) {
+    const mergedDates = {
+      start_date: fields.start_date !== undefined ? fields.start_date : event.start_date,
+      end_date: fields.end_date !== undefined ? fields.end_date : event.end_date,
+      cfp_open_date: fields.cfp_open_date !== undefined ? fields.cfp_open_date : event.cfp_open_date,
+      cfp_deadline: fields.cfp_deadline !== undefined ? fields.cfp_deadline : event.cfp_deadline,
+      review_deadline: fields.review_deadline !== undefined ? fields.review_deadline : event.review_deadline,
+    };
+    const dateErrs = checkEventDatesOrder(mergedDates);
+    if (dateErrs.length) throw badRequest('Dates ou échéances incohérentes.', dateErrs);
+  }
 
   let roomWarning = null;
   const id = await tx(async (conn) => {
@@ -143,11 +170,13 @@ export async function saveEvent(user, eventId, data, access, ip) {
         [...entries.map(([, v]) => v ?? null), evId],
         conn,
       );
+      if (postValidation) {
+        await audit({ eventId: evId, actorId: user.id, action: 'event.updated', targetType: 'event', targetId: evId, ip }, conn);
+      }
     }
 
-    if (data.themes && !postValidation) await upsertThemes(evId, data.themes, conn);
-    if (data.themes && postValidation) await upsertThemes(evId, data.themes, conn, { allowDelete: false });
-    if (data.fees && !postValidation) {
+    if (data.themes && !publicEditorOnly) await upsertThemes(evId, data.themes, conn);
+    if (data.fees && !publicEditorOnly) {
       for (const cat of ['presenter', 'listener', 'student']) {
         const onlineFee = data.fees[`${cat}_online`] ?? null;
         await exec(
@@ -157,12 +186,22 @@ export async function saveEvent(user, eventId, data, access, ip) {
         );
       }
     }
-    if (data.criteria) await upsertCriteria(evId, data.criteria, conn);
-    if (data.accommodation) await upsertAccommodation(evId, data.accommodation, conn);
+    if (data.criteria && !publicEditorOnly) await upsertCriteria(evId, data.criteria, conn);
+    if (data.accommodation && !publicEditorOnly) await upsertAccommodation(evId, data.accommodation, conn);
     return evId;
   });
 
   const fresh = await loadEvent(id);
+  const slotChanged = !publicEditorOnly && postValidation && event && (
+    fresh.room_code !== event.room_code ||
+    fresh.start_date !== event.start_date ||
+    fresh.end_date !== event.end_date
+  );
+  if (slotChanged && event.room_reservation_ref) {
+    await release(event.room_reservation_ref);
+    await exec('UPDATE events SET room_reservation_ref = NULL WHERE id = ?', [id]);
+    fresh.room_reservation_ref = null;
+  }
   if (fresh.room_code && fresh.start_date && fresh.end_date) {
     const avail = await checkAvailability(fresh.room_code, fresh.start_date, fresh.end_date, fresh.room_reservation_ref);
     if (!avail.exists) roomWarning = 'Salle inconnue dans R13.';
@@ -265,6 +304,9 @@ export async function submitEvent(user, event, ip) {
   if (!typeRow || !typeRow.is_active) throw badRequest("Type d'événement invalide ou inactif (RG-02).");
 
   const errors = checkEventComplete(event, children, { minLeadDays: Number(typeRow.min_lead_days) });
+  if (event.type === 'autre' && !event.custom_type) {
+    errors.push({ field: 'custom_type', message: 'Veuillez préciser le type personnalisé pour « Autre ».' });
+  }
   if (errors.length) throw badRequest('Proposition incomplète ou délai minimal non respecté.', errors);
 
   if (event.room_code) {
@@ -272,7 +314,8 @@ export async function submitEvent(user, event, ip) {
     if (!avail.available) throw conflict('La salle choisie est déjà réservée sur ces dates (R13). Choisissez-en une autre.');
   }
 
-  const circuit = validationCircuit(typeRow.scope, event.entity_type);
+  const effectiveScope = event.type === 'autre' ? (event.scope || 'local') : typeRow.scope;
+  const circuit = validationCircuit(effectiveScope, event.entity_type);
   const firstStep = circuit[0];
   const initialStatus = firstStep === 'N1_N4' ? 'submitted' : firstStep === 'N2' ? 'n1_approved' : 'n2_approved';
   const authorDeadline = event.author_reg_deadline || defaultAuthorRegDeadline(event.start_date);
@@ -280,7 +323,7 @@ export async function submitEvent(user, event, ip) {
 
   await exec(
     `UPDATE events SET status = ?, scope = ?, author_reg_deadline = COALESCE(author_reg_deadline, ?), submitted_at = ?, return_reason = NULL WHERE id = ?`,
-    [initialStatus, typeRow.scope, authorDeadline, now, event.id],
+    [initialStatus, effectiveScope, authorDeadline, now, event.id],
   );
   await audit({
     eventId: event.id, actorId: user.id, action: 'event.submitted', targetType: 'event', targetId: event.id,
@@ -293,7 +336,7 @@ export async function submitEvent(user, event, ip) {
     `/app.html#/events/${event.id}`);
   for (const u of await validatorsForLevel(firstStep, event)) {
     await notifyUser(u.id, `Proposition à examiner — ${event.title}`,
-      `Une nouvelle proposition (${EVENT_TYPE_LABELS[event.type] || event.type}, budget prévisionnel ${formatMoney(event.estimated_budget)}) attend votre avis motivé.`,
+      `Une nouvelle proposition (${eventTypeLabel(event)}, budget prévisionnel ${formatMoney(event.estimated_budget)}) attend votre avis motivé.`,
       `/app.html#/events/${event.id}`);
   }
   const warnings = await checkEventWarnings(await loadEvent(event.id));
@@ -385,14 +428,15 @@ export async function validateEvent(user, event, access, data, ip) {
 /** Détail complet pour l'espace privé (filtré selon les droits) */
 export async function eventDetail(event, access, user) {
   const children = await eventChildren(event.id);
-  const [validations, committee, rooms, counts, accommodation, speakers, warnings] = await Promise.all([
+  const [validations, committee, rooms, counts, accommodation, speakers, partners, surveyAgg, warnings] = await Promise.all([
     query(
       `SELECT v.level, v.decision, v.opinion, v.resources, v.allocated_budget, v.budget_code, v.decided_at, u.full_name AS decided_by
          FROM event_validations v JOIN users u ON u.id = v.decided_by WHERE v.event_id = ? ORDER BY v.decided_at`,
       [event.id],
     ),
     query(
-      `SELECT cm.id, cm.committee, cm.role, cm.affiliation, cm.is_external, cm.invited_at, cm.accepted_at, u.full_name, u.email, u.id AS user_id
+      `SELECT cm.id, cm.committee, cm.role, cm.affiliation, COALESCE(cm.specialty, u.specialty) AS specialty,
+              cm.is_external, cm.invited_at, cm.accepted_at, u.full_name, u.email, u.id AS user_id
          FROM committee_members cm JOIN users u ON u.id = cm.user_id WHERE cm.event_id = ? ORDER BY cm.committee, cm.role, u.full_name`,
       [event.id],
     ),
@@ -403,11 +447,16 @@ export async function eventDetail(event, access, user) {
               (SELECT COUNT(*) FROM submissions WHERE event_id = ? AND status = 'accepted' AND has_final = 1) AS final_versions,
               (SELECT COUNT(*) FROM registrations WHERE event_id = ?) AS registrations,
               (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status = 'paid') AS paid,
-              (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND present = 1) AS present`,
-      [event.id, event.id, event.id, event.id, event.id, event.id],
+              (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status = 'waitlisted') AS waitlisted,
+              (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND present = 1) AS present,
+              (SELECT COUNT(*) FROM participant_requests WHERE event_id = ? AND status IN ('pending','ai_triaged')) AS pending_requests,
+              (SELECT COUNT(*) FROM participant_requests WHERE event_id = ?) AS total_requests`,
+      [event.id, event.id, event.id, event.id, event.id, event.id, event.id, event.id, event.id],
     ),
     accommodationOffers(event.id),
     query('SELECT * FROM invited_speakers WHERE event_id = ? ORDER BY id', [event.id]),
+    query('SELECT * FROM event_partners WHERE event_id = ? ORDER BY kind, id', [event.id]),
+    one('SELECT COUNT(*) AS count, ROUND(AVG(overall_rating), 2) AS avg_overall FROM event_surveys WHERE event_id = ?', [event.id]),
     checkEventWarnings(event),
   ]);
   const log = await eventLog(event.id);
@@ -422,6 +471,8 @@ export async function eventDetail(event, access, user) {
     ...children,
     accommodation,
     speakers,
+    partners,
+    survey: { count: Number(surveyAgg?.count || 0), avg_overall: surveyAgg?.avg_overall != null ? Number(surveyAgg.avg_overall) : null },
     room: rooms[0] || null,
     validations,
     committee: committee.map((m) => ({ ...m, email: access.manage || access.chair ? m.email : undefined })),
@@ -440,20 +491,21 @@ export async function eventDetail(event, access, user) {
 export async function publicEvent(slug) {
   return cached(`public:event:${slug}`, 30000, async () => {
     const ev = await one(
-      `SELECT e.id, e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.cover_image, e.description, e.description_en, e.objectives,
+      `SELECT e.id, e.slug, e.type, e.custom_type, e.scope, e.format, e.is_competition, e.competition_prizes, e.competition_rules, e.partner_universities,
+              e.title, e.title_en, e.cover_image, e.description, e.description_en, e.objectives,
               e.start_date, e.end_date, e.location, e.room_code, e.max_capacity, e.cfp_open_date, e.cfp_deadline,
-              e.review_deadline, e.author_reg_deadline, e.submission_format, e.status, e.published_at, e.asjp_doi, e.bib_reference,
-              en.name AS entity_name, u.full_name AS organizer_name
+              e.review_deadline, e.author_reg_deadline, e.submission_format, e.status, e.cancel_reason, e.published_at, e.asjp_doi, e.bib_reference,
+              en.name AS entity_name, en.faculty_id, u.full_name AS organizer_name
          FROM events e JOIN entities en ON en.id = e.entity_id JOIN users u ON u.id = e.organizer_id
-        WHERE e.slug = ? AND e.status IN ('validated','closed')`,
+        WHERE e.slug = ? AND e.status IN ('validated','closed','postponed','cancelled')`,
       [slug],
     );
     if (!ev) return null;
-    const [themes, fees, committee, sessions, items, speakers, room] = await Promise.all([
+    const [themes, fees, committee, sessions, items, speakers, partners, awards, surveyAgg, room] = await Promise.all([
       query('SELECT id, title, title_en FROM themes WHERE event_id = ? ORDER BY position, id', [ev.id]),
       query('SELECT category, amount, amount_online FROM event_fees WHERE event_id = ?', [ev.id]),
       query(
-        `SELECT u.full_name, cm.affiliation, cm.committee, cm.role FROM committee_members cm JOIN users u ON u.id = cm.user_id
+        `SELECT u.id AS user_id, u.full_name, cm.affiliation, cm.committee, cm.role FROM committee_members cm JOIN users u ON u.id = cm.user_id
           WHERE cm.event_id = ? ORDER BY cm.committee, cm.role = 'chair' DESC, u.full_name`, [ev.id],
       ),
       query('SELECT id, title, session_type, day, start_time, end_time, room, visio_url, chair_name FROM program_sessions WHERE event_id = ? ORDER BY day, start_time', [ev.id]),
@@ -470,6 +522,14 @@ export async function publicEvent(slug) {
           ORDER BY pi.start_time`, [ev.id],
       ),
       query('SELECT id, full_name, affiliation, talk_title, delivery_mode FROM invited_speakers WHERE event_id = ? ORDER BY id', [ev.id]),
+      query('SELECT id, name, kind, logo_url, website FROM event_partners WHERE event_id = ? ORDER BY kind, id', [ev.id]),
+      query(
+        `SELECT s.number, s.title, s.award,
+                (SELECT sa.full_name FROM submission_authors sa WHERE sa.submission_id = s.id ORDER BY sa.is_corresponding DESC, sa.position LIMIT 1) AS author_name
+           FROM submissions s WHERE s.event_id = ? AND s.status = 'accepted' AND s.award IS NOT NULL ORDER BY s.award`,
+        [ev.id],
+      ),
+      one('SELECT COUNT(*) AS count, ROUND(AVG(overall_rating), 2) AS avg_overall FROM event_surveys WHERE event_id = ?', [ev.id]),
       ev.room_code ? one('SELECT name, building, capacity FROM mock_r13_rooms WHERE code = ?', [ev.room_code]) : null,
     ]);
     const { id, ...pub } = ev;
@@ -482,6 +542,9 @@ export async function publicEvent(slug) {
       fees,
       committee,
       speakers,
+      partners,
+      awards,
+      survey: { count: Number(surveyAgg?.count || 0), avg_overall: surveyAgg?.avg_overall != null ? Number(surveyAgg.avg_overall) : null },
       program: sessions.map((s) => ({
         title: s.title, session_type: s.session_type, day: s.day,
         start_time: s.start_time.slice(0, 5), end_time: s.end_time.slice(0, 5),
@@ -503,10 +566,11 @@ export async function publicEvent(slug) {
 
 export async function publicEventList() {
   return cached('public:list', 30000, () => query(
-    `SELECT e.slug, e.type, e.scope, e.format, e.title, e.title_en, e.cover_image, e.start_date, e.end_date, e.location,
+    `SELECT e.slug, e.type, e.custom_type, e.scope, e.format, e.is_competition, e.competition_prizes, e.partner_universities,
+            e.title, e.title_en, e.cover_image, e.start_date, e.end_date, e.location,
             e.cfp_open_date, e.cfp_deadline, e.status, en.name AS entity_name, en.faculty_id
        FROM events e JOIN entities en ON en.id = e.entity_id
-      WHERE e.status IN ('validated','closed')
+      WHERE e.status IN ('validated','closed','postponed')
       ORDER BY e.status = 'closed', e.start_date`,
   ));
 }
@@ -675,18 +739,56 @@ export async function eventStats(eventId) {
   const speakerCosts = await one(
     `SELECT COALESCE(SUM(travel_cost + accommodation_cost), 0) AS total FROM invited_speakers WHERE event_id = ?`, [eventId],
   );
+  const [partnerRow, evFinance, mealsRow, dietaryRows, surveyRow] = await Promise.all([
+    one(`SELECT COALESCE(SUM(contribution_amount), 0) AS total FROM event_partners WHERE event_id = ?`, [eventId]),
+    one(`SELECT actual_expenses FROM events WHERE id = ?`, [eventId]),
+    one(
+      `SELECT SUM(CASE WHEN status NOT IN ('cancelled','waitlisted') AND attendance_mode = 'presential' AND needs_meal = 1 THEN 1 ELSE 0 END) AS meals_needed,
+              SUM(CASE WHEN status NOT IN ('cancelled','waitlisted') AND attendance_mode = 'presential' THEN 1 ELSE 0 END) AS coffee_breaks,
+              SUM(CASE WHEN status = 'waitlisted' THEN 1 ELSE 0 END) AS waitlisted,
+              SUM(CASE WHEN status NOT IN ('cancelled','waitlisted') AND accessibility_needs IS NOT NULL AND accessibility_needs <> '' THEN 1 ELSE 0 END) AS accessibility_count
+         FROM registrations WHERE event_id = ?`,
+      [eventId],
+    ),
+    query(
+      `SELECT dietary_needs, COUNT(*) AS n FROM registrations
+        WHERE event_id = ? AND status NOT IN ('cancelled','waitlisted') AND attendance_mode = 'presential'
+        GROUP BY dietary_needs`,
+      [eventId],
+    ),
+    one(
+      `SELECT COUNT(*) AS count, ROUND(AVG(overall_rating), 2) AS avg_overall,
+              ROUND(AVG(org_rating), 2) AS avg_org, ROUND(AVG(scientific_rating), 2) AS avg_scientific
+         FROM event_surveys WHERE event_id = ?`,
+      [eventId],
+    ),
+  ]);
   const num = (v) => Number(v || 0);
   const registered = byCategory.reduce((a, c) => a + num(c.total), 0);
   const present = byCategory.reduce((a, c) => a + num(c.present), 0);
   const paid = byCategory.reduce((a, c) => a + num(c.paid), 0);
   const decided = num(subs.accepted) + num(subs.rejected);
   return {
-    registered, paid, present,
+    registered, paid, present, waitlisted: num(mealsRow?.waitlisted),
     attendanceRate: paid ? Math.round((present / paid) * 1000) / 10 : 0,
     byCategory: byCategory.map((c) => ({ category: c.category, total: num(c.total), paid: num(c.paid), present: num(c.present) })),
     revenue: byCategory.reduce((a, c) => a + num(c.amount), 0),
     revenueByCategory: byCategory.map((c) => ({ category: c.category, amount: num(c.amount) })),
+    partnerContributions: num(partnerRow?.total),
     speakerCosts: num(speakerCosts.total),
+    actualExpenses: num(evFinance?.actual_expenses),
+    meals: {
+      meals_needed: num(mealsRow?.meals_needed),
+      coffee_breaks: num(mealsRow?.coffee_breaks),
+      accessibility_count: num(mealsRow?.accessibility_count),
+      byDietary: dietaryRows.map((d) => ({ need: d.dietary_needs, count: num(d.n) })),
+    },
+    survey: {
+      count: num(surveyRow?.count),
+      avgOverall: surveyRow?.avg_overall == null ? null : Number(surveyRow.avg_overall),
+      avgOrg: surveyRow?.avg_org == null ? null : Number(surveyRow.avg_org),
+      avgScientific: surveyRow?.avg_scientific == null ? null : Number(surveyRow.avg_scientific),
+    },
     submissions: num(subs.total), accepted: num(subs.accepted), rejected: num(subs.rejected),
     minorRevision: num(subs.minor), withdrawn: num(subs.withdrawn),
     acceptanceRate: decided ? Math.round((num(subs.accepted) / decided) * 1000) / 10 : 0,
@@ -694,6 +796,94 @@ export async function eventStats(eventId) {
     byTheme: byTheme.map((t) => ({ title: t.title, total: num(t.total), accepted: num(t.accepted) })),
     attestations: num(att.n), accommodation: num(acc.n),
   };
+}
+
+/** EV-09 (Bonus) — Édition récurrente : duplique comités, thèmes, tarifs, critères en brouillon pour repasser la validation */
+export async function duplicateEvent(event, user, ip = null) {
+  const newTitle = `${event.title} (Nouvelle édition)`;
+  const newId = await tx(async (conn) => {
+    const res = await exec(
+      `INSERT INTO events
+         (slug, type, custom_type, scope, format, is_competition, competition_prizes, competition_rules, partner_universities,
+          title, title_en, cover_image, description, description_en, objectives, organizer_id, entity_id,
+          location, max_capacity, estimated_budget, budget_breakdown, submission_format, reviewers_per_submission, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
+      [
+        slugify(newTitle), event.type, event.custom_type, event.scope, event.format,
+        event.is_competition ? 1 : 0, event.competition_prizes, event.competition_rules, event.partner_universities,
+        newTitle, event.title_en, event.cover_image, event.description, event.description_en, event.objectives,
+        user.id, event.entity_id, event.location, event.max_capacity, event.estimated_budget, event.budget_breakdown,
+        event.submission_format, event.reviewers_per_submission,
+      ],
+      conn,
+    );
+    const id = res.insertId;
+    const [themes, fees, criteria, acc, members, partners] = await Promise.all([
+      query('SELECT title, title_en, position FROM themes WHERE event_id = ?', [event.id], conn),
+      query('SELECT category, amount, amount_online FROM event_fees WHERE event_id = ?', [event.id], conn),
+      query('SELECT label, weight, position FROM review_criteria WHERE event_id = ?', [event.id], conn),
+      query('SELECT residence_name, total_places, price_per_night FROM accommodation_offers WHERE event_id = ?', [event.id], conn),
+      query('SELECT user_id, committee, role, affiliation, specialty, is_external FROM committee_members WHERE event_id = ?', [event.id], conn),
+      query('SELECT name, kind, logo_url, website, contribution_amount FROM event_partners WHERE event_id = ?', [event.id], conn),
+    ]);
+    for (const th of themes) await exec('INSERT INTO themes (event_id, title, title_en, position) VALUES (?, ?, ?, ?)', [id, th.title, th.title_en, th.position], conn);
+    for (const f of fees) await exec('INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, ?, ?)', [id, f.category, f.amount, f.amount_online], conn);
+    for (const c of criteria) await exec('INSERT INTO review_criteria (event_id, label, weight, position) VALUES (?, ?, ?, ?)', [id, c.label, c.weight, c.position], conn);
+    for (const a of acc) await exec('INSERT INTO accommodation_offers (event_id, residence_name, total_places, price_per_night) VALUES (?, ?, ?, ?)', [id, a.residence_name, a.total_places, a.price_per_night], conn);
+    for (const m of members) await exec('INSERT INTO committee_members (event_id, user_id, committee, role, affiliation, specialty, is_external, invited_at, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, m.user_id, m.committee, m.role, m.affiliation, m.specialty, m.is_external, nowSql(), nowSql()], conn);
+    for (const p of partners) await exec('INSERT INTO event_partners (event_id, name, kind, logo_url, website, contribution_amount) VALUES (?, ?, ?, ?, ?, ?)', [id, p.name, p.kind, p.logo_url, p.website, p.contribution_amount], conn);
+    await audit({ eventId: id, actorId: user.id, action: 'event.duplicated', targetType: 'event', targetId: id, details: { source_event_id: event.id }, ip }, conn);
+    return id;
+  });
+  return { id: newId };
+}
+
+/** EV-10 (Bonus) — Annulation ou report avec notification unique de tous les inscrits, auteurs et évaluateurs */
+export async function changeEventStatus(event, user, data, ip = null) {
+  if (['closed', 'cancelled'].includes(event.status)) throw conflict('Cet événement ne peut plus être annulé ni reporté.');
+  const newStatus = data.action === 'cancel' ? 'cancelled' : 'postponed';
+  if (newStatus === 'postponed' && data.new_start_date && data.new_end_date && data.new_end_date < data.new_start_date) {
+    throw badRequest('La nouvelle date de fin précède la nouvelle date de début.');
+  }
+  await exec(
+    `UPDATE events SET status = ?, cancel_reason = ?, start_date = COALESCE(?, start_date), end_date = COALESCE(?, end_date) WHERE id = ?`,
+    [newStatus, data.reason, newStatus === 'postponed' ? data.new_start_date || null : null, newStatus === 'postponed' ? data.new_end_date || null : null, event.id],
+  );
+  if (newStatus === 'cancelled' && event.room_reservation_ref) {
+    await release(event.room_reservation_ref);
+  }
+  await audit({ eventId: event.id, actorId: user.id, action: `event.${newStatus}`, targetType: 'event', targetId: event.id, details: { reason: data.reason }, ip });
+
+  // Notification unique par personne (inscrits, auteurs, comités)
+  const [regs, subs, com] = await Promise.all([
+    query(`SELECT user_id, LOWER(email) AS email FROM registrations WHERE event_id = ? AND status <> 'cancelled'`, [event.id]),
+    query(`SELECT s.submitter_id AS user_id, LOWER(u.email) AS email FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.event_id = ?`, [event.id]),
+    query(`SELECT cm.user_id, LOWER(u.email) AS email FROM committee_members cm JOIN users u ON u.id = cm.user_id WHERE cm.event_id = ?`, [event.id]),
+  ]);
+  const seenEmails = new Set();
+  const recipients = [];
+  for (const row of [...regs, ...subs, ...com]) {
+    if (!row.email || seenEmails.has(row.email)) continue;
+    seenEmails.add(row.email);
+    recipients.push(row);
+  }
+  const subject = newStatus === 'cancelled'
+    ? `Annulation de la manifestation — ${event.title}`
+    : `Report de la manifestation — ${event.title}`;
+  const dateMsg = newStatus === 'postponed' && data.new_start_date
+    ? `\nNouvelles dates proposées : ${data.new_start_date} → ${data.new_end_date || data.new_start_date}.`
+    : '';
+  for (const r of recipients) {
+    await notify({
+      userId: r.user_id || null,
+      email: r.email,
+      subject,
+      body: `La manifestation « ${event.title} » a été ${newStatus === 'cancelled' ? 'annulée' : 'reportée'}.\nMotif : ${data.reason}${dateMsg}`,
+      link: `/e/${encodeURIComponent(event.slug)}`,
+    });
+  }
+  invalidatePublic();
+  return { status: newStatus, notified: recipients.length };
 }
 
 /** M7 (TB-02 & TB-03) — Tableaux de bord consolidés Faculté (N2) et Rectorat (N3) */

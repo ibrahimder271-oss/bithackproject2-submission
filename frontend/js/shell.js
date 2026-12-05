@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import { applyDocumentLang, getLang, setLang, t, tl } from './i18n.js';
 import { icon } from './icons.js';
-import { esc } from './ui.js';
+import { esc, toast } from './ui.js';
 
 let cachedSession = null;
 
@@ -29,6 +29,7 @@ function renderHeader(session, opts) {
 
   const navItems = [
     { id: 'events', href: '/', label: t('nav_events') },
+    { id: 'collab', href: '/collaborations', label: t('nav_collab') },
     { id: 'verify', href: '/verifier', label: t('nav_verify') },
     { id: 'workspace', href: '/app', label: t('nav_workspace') },
   ];
@@ -174,5 +175,31 @@ export async function initShell(opts = {}) {
     }, { passive: true });
   }
   window.addEventListener('ubma:langchange', () => paint());
+
+  // N-03 (Bonus) : sondage court temps réel pour les notifications in-app
+  if (session?.user && !window.__ubmaNotifPoll) {
+    let lastUnread = Number(session.user.unread || 0);
+    window.__ubmaNotifPoll = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await api('/api/notifications?unread_only=1');
+        const nextUnread = Number(res.unread ?? res.notifications?.length ?? 0);
+        if (nextUnread !== lastUnread) {
+          session.user.unread = nextUnread;
+          const badge = document.querySelector('.notif-badge');
+          if (badge) {
+            badge.textContent = String(nextUnread);
+            badge.classList.toggle('hidden', nextUnread <= 0);
+          } else {
+            paint();
+          }
+          if (nextUnread > lastUnread) {
+            toast(`${nextUnread - lastUnread} nouvelle(s) notification(s)`, 'info');
+          }
+          lastUnread = nextUnread;
+        }
+      } catch {}
+    }, 15000);
+  }
   return session;
 }

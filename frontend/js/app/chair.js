@@ -64,6 +64,7 @@ export function bindDecisionForm(root, subId, onDone) {
 
 export async function renderChairTab(target, eventId, session) {
   let selectedSubId = null;
+  let assignPreview = null;
 
   const load = async () => {
     try {
@@ -72,6 +73,7 @@ export async function renderChairTab(target, eventId, session) {
       const subs = dash.submissions || [];
       const revs = dash.reviewers || [];
       const activeSub = selectedSubId ? subs.find((s) => s.id === selectedSubId) : null;
+      const pendingRecCount = (dash.pending_recommendations || []).length;
 
       target.innerHTML = `<div class="stack">
         <div class="row between">
@@ -79,11 +81,59 @@ export async function renderChairTab(target, eventId, session) {
           <div class="row">
             <button type="button" id="rg08-btn" class="btn outline sm">Vérifier inscriptions (RG-08)</button>
             <button type="button" id="remind-btn" class="btn outline sm">${esc(t('ch_remind'))}</button>
-            <button type="button" id="assign-btn" class="btn ${dash.assignment_done_at ? 'outline' : ''} sm">${esc(dash.assignment_done_at ? t('ch_assign_more') : t('ch_assign'))}</button>
+            <button type="button" id="assign-btn" class="btn ${dash.assignment_done_at ? 'outline' : ''} sm">Préparer l'affectation (Recommandations)</button>
           </div>
         </div>
 
+        ${pendingRecCount > 0 && !assignPreview ? `<div class="alert info row between small">
+          <span><strong>${pendingRecCount} soumission(s)</strong> en attente d'affectation : calculez les recommandations par spécialité puis validez en tant que superviseur.</span>
+          <button type="button" id="assign-banner-btn" class="btn sm">Examiner &amp; approuver →</button>
+        </div>` : ''}
+
         <div id="chair-msg"></div>
+
+        ${assignPreview ? `<section class="card stack-sm" id="assign-approval-card">
+          <div class="row between">
+            <div>
+              <h2 class="mb-0">Approbation de l'affectation par le superviseur (Dernier mot)</h2>
+              <p class="small muted mb-0">Le système recommande les évaluateurs selon leur domaine (ex : IA vs Cybersécurité) en excluant les conflits d'intérêt. Rien n'est envoyé avant votre validation.</p>
+            </div>
+            <button type="button" id="close-assign-preview" class="btn outline sm">${esc(t('cancel'))}</button>
+          </div>
+          ${assignPreview.submissions?.length ? `
+            <div class="stack-sm">
+              ${assignPreview.submissions.map((sub) => {
+                const recSet = new Set(sub.recommended_ids || []);
+                return `<div class="card-soft stack-sm assign-sub-row" data-sid="${sub.submission_id}">
+                  <div class="row between">
+                    <div>
+                      <span class="chip mono">${esc(sub.number)}</span>
+                      <strong>${esc(sub.title)}</strong>
+                      <span class="small muted">(${esc(sub.theme)} · ${esc(sub.keywords)})</span>
+                    </div>
+                    <span class="small">Requis : <strong class="mono">${sub.needed}</strong></span>
+                  </div>
+                  ${sub.candidates?.length ? `<div class="grid-2">
+                    ${sub.candidates.map((c) => `
+                      <label class="radio-card ${recSet.has(c.userId) ? 'selected' : ''}">
+                        <input type="checkbox" class="assign-rev-cb" value="${c.userId}" ${recSet.has(c.userId) ? 'checked' : ''}>
+                        <div class="flex-1">
+                          <div class="row between">
+                            <strong>${esc(c.name)}</strong>
+                            ${c.recommended ? '<span class="chip ok">Recommandé (Domaine)</span>' : '<span class="chip">Éligible</span>'}
+                          </div>
+                          <div class="small muted">${esc(c.affiliation)}${c.specialty ? ` · <strong>${esc(c.specialty)}</strong>` : ''}</div>
+                          <div class="small muted">Charge actuelle : ${c.load}${c.matchedTerms?.length ? ` · Mots : ${esc(c.matchedTerms.join(', '))}` : ''}</div>
+                        </div>
+                      </label>`).join('')}
+                  </div>` : `<div class="alert warn small">Aucun évaluateur éligible disponible pour cette soumission (CO-03).</div>`}
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="row end">
+              <button type="button" id="approve-assign-btn" class="btn lg">Approuver et confirmer l'affectation</button>
+            </div>` : `<p class="muted small mb-0">Toutes les soumissions disposent déjà du nombre requis d'évaluateurs.</p>`}
+        </section>` : ''}
 
         <div class="grid-3">
           <div class="card stack-sm">
@@ -130,6 +180,12 @@ export async function renderChairTab(target, eventId, session) {
                   <td>${submissionStatusChip(s.status)}</td>
                   <td class="text-right">
                     <div class="row end">
+                      ${s.status === 'accepted' ? `
+                        <select class="award-select w-sm" data-sid="${s.id}" aria-label="Prix scientifique">
+                          <option value="">— Prix —</option>
+                          <option value="best_paper" ${s.award === 'best_paper' ? 'selected' : ''}>Meilleure comm.</option>
+                          <option value="best_poster" ${s.award === 'best_poster' ? 'selected' : ''}>Meilleur poster</option>
+                        </select>` : ''}
                       <a href="#/submissions/${s.id}" class="btn outline sm">${esc(t('ch_view_btn'))}</a>
                       ${dash.can_decide && !['accepted', 'rejected', 'submitted', 'minor_revision', 'withdrawn'].includes(s.status)
                         ? `<button type="button" class="btn sm decide-open-btn" data-sid="${s.id}">${esc(t('ch_decide_btn'))}</button>` : ''}
@@ -165,20 +221,61 @@ export async function renderChairTab(target, eventId, session) {
       const fill = target.querySelector('.progress-fill');
       if (fill) fill.style.width = `${Math.min(100, Number(fill.dataset.pct || 0))}%`;
 
-      qs('#assign-btn', target).addEventListener('click', async () => {
-        const btn = qs('#assign-btn', target);
+      const openAssignPreview = async () => {
+        try {
+          assignPreview = await api(`/api/events/${eventId}/assign`);
+          await load();
+        } catch (err) {
+          qs('#chair-msg', target).innerHTML = formatErrorAlert(err);
+        }
+      };
+
+      qs('#assign-btn', target).addEventListener('click', openAssignPreview);
+      qs('#assign-banner-btn', target)?.addEventListener('click', openAssignPreview);
+      qs('#close-assign-preview', target)?.addEventListener('click', () => { assignPreview = null; load(); });
+
+      qsa('.assign-rev-cb', target).forEach((cb) => {
+        cb.addEventListener('change', () => {
+          cb.closest('.radio-card')?.classList.toggle('selected', cb.checked);
+        });
+      });
+
+      qs('#approve-assign-btn', target)?.addEventListener('click', async () => {
+        const btn = qs('#approve-assign-btn', target);
         btn.disabled = true;
+        const approved = qsa('.assign-sub-row', target).map((row) => ({
+          submission_id: Number(row.dataset.sid),
+          reviewer_ids: qsa('.assign-rev-cb:checked', row).map((c) => Number(c.value)),
+        })).filter((x) => x.reviewer_ids.length > 0);
         try {
           const out = await api(`/api/events/${eventId}/assign`, {
             method: 'POST',
-            body: session.demo_mode ? { close_now: true } : {},
+            body: {
+              ...(session.demo_mode ? { close_now: true } : {}),
+              ...(approved.length ? { approved_assignments: approved } : {}),
+            },
           });
-          toast(`${t('op_saved')} (${out.assigned})`, 'ok');
+          assignPreview = null;
+          toast(`Affectation approuvée et confirmée (${out.assigned} assignation(s))`, 'ok');
           await load();
         } catch (err) {
           qs('#chair-msg', target).innerHTML = formatErrorAlert(err);
           btn.disabled = false;
         }
+      });
+
+      qsa('.award-select', target).forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          try {
+            await api(`/api/submissions/${sel.dataset.sid}/award`, {
+              method: 'POST',
+              body: { award: sel.value || null },
+            });
+            toast('Distinction enregistrée (certificat généré si prix attribué)', 'ok');
+          } catch (err) {
+            qs('#chair-msg', target).innerHTML = formatErrorAlert(err);
+          }
+        });
       });
 
       qs('#remind-btn', target).addEventListener('click', async () => {

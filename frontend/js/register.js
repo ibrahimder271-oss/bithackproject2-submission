@@ -49,8 +49,8 @@ function renderRegistrationForm(ev, draft = null) {
           <h2 class="mb-0">Mode de participation (RG-16)</h2>
           <div class="grid-2 mt-1" id="mode-group">
             <label class="radio-card${defaultMode === 'presential' ? ' selected' : ''}">
-              <input type="radio" name="attendance_mode" value="presential" ${defaultMode === 'presential' ? 'checked' : ''} ${ev.presential_full ? 'disabled' : ''}>
-              <div><strong>Présentiel</strong><div class="small muted">${ev.presential_full ? 'Complet (capacité atteinte)' : 'Sur place avec badge QR'}</div></div>
+              <input type="radio" name="attendance_mode" value="presential" ${defaultMode === 'presential' ? 'checked' : ''}>
+              <div><strong>Présentiel</strong><div class="small muted">${ev.presential_full ? 'Complet — inscription possible en liste d’attente (IN-05)' : 'Sur place avec badge QR'}</div></div>
             </label>
             <label class="radio-card${defaultMode === 'online' ? ' selected' : ''}">
               <input type="radio" name="attendance_mode" value="online" ${defaultMode === 'online' ? 'checked' : ''}>
@@ -99,7 +99,31 @@ function renderRegistrationForm(ev, draft = null) {
           <label for="reg-phone">${esc(t('reg_phone_opt'))}</label>
           <input id="reg-phone" name="phone" type="tel" value="${esc(draft?.phone ?? '')}">
         </div>
+        <div class="field">
+          <label for="reg-diet">Régime alimentaire (Bonus)</label>
+          <select id="reg-diet" name="dietary_needs">
+            <option value="standard">Standard</option>
+            <option value="vegetarian">Végétarien</option>
+            <option value="gluten_free">Sans gluten</option>
+            <option value="diabetic">Diabétique</option>
+            <option value="other">Autre</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="reg-acc-needs">Accessibilité / Besoins PMR (opt.)</label>
+          <input id="reg-acc-needs" name="accessibility_needs" type="text" maxlength="250" placeholder="Ex : accès fauteuil roulant...">
+        </div>
       </div>
+
+      <label class="row small">
+        <input type="checkbox" id="reg-meal" name="needs_meal" class="w-auto" checked>
+        <span>Je souhaite bénéficier des pauses-café et repas prévus (calcul logistique).</span>
+      </label>
+
+      ${ev.presential_full ? `<label class="row small">
+        <input type="checkbox" id="reg-waitlist" name="allow_waitlist" class="w-auto" checked>
+        <span>La capacité présentielle est atteinte : m'inscrire automatiquement sur la liste d'attente (IN-05) si je choisis le présentiel.</span>
+      </label>` : ''}
 
       <label class="row small">
         <input type="checkbox" id="reg-consent" name="consent" class="w-auto" required>
@@ -133,10 +157,12 @@ function renderRegistrationForm(ev, draft = null) {
 }
 
 function renderDossier(data) {
-  const { registration: reg, event: ev, payments, documents, accommodation, timeline, visio_sessions: visioSessions = [] } = data;
+  const { registration: reg, event: ev, payments, documents, accommodation, requests = [], timeline, visio_sessions: visioSessions = [] } = data;
   const isPaid = reg.status === 'paid';
-  const statusTone = isPaid ? 'ok' : 'warn';
-  const statusLabel = isPaid ? t('reg_paid_confirmed') : t('pending_payment');
+  const isWaitlisted = reg.status === 'waitlisted';
+  const isCancelled = reg.status === 'cancelled';
+  const statusTone = isPaid ? 'ok' : isWaitlisted ? 'info' : isCancelled ? 'danger' : 'warn';
+  const statusLabel = isPaid ? t('reg_paid_confirmed') : isWaitlisted ? "En liste d'attente (IN-05)" : isCancelled ? 'Annulée' : t('pending_payment');
 
   const docsHtml = documents.length
     ? `<div class="stack-sm">${documents.map((d) => `
@@ -154,7 +180,11 @@ function renderDossier(data) {
 
   const payHtml = isPaid
     ? `<div class="card-soft small row between"><span>${esc(t('reg_tx_ref'))} : <strong class="mono">${esc(reg.transaction_ref || t('none'))}</strong></span><strong class="mono">${esc(formatMoney(reg.amount))}</strong></div>`
-    : `<form id="pay-form" class="stack-sm">
+    : isWaitlisted
+      ? `<div class="alert info small">Vous êtes en <strong>liste d'attente (IN-05)</strong>. Dès qu'une place en présentiel se libère, vous serez notifié(e) et pourrez finaliser le paiement.</div>`
+      : isCancelled
+        ? `<div class="alert danger small">Cette inscription a été annulée.</div>`
+        : `<form id="pay-form" class="stack-sm">
          <p class="small muted mb-0">${esc(t('reg_choose_gw'))} <strong>${esc(formatMoney(reg.amount))}</strong> :</p>
          <div class="grid-3">
            ${['CIB', 'SATIM', 'DAHABIA'].map((gw, idx) => `
@@ -250,6 +280,7 @@ function renderDossier(data) {
           <dt>${esc(t('amount'))}</dt><dd class="mono">${esc(formatMoney(reg.amount))}</dd>
           <dt>${esc(t('verify_presence'))}</dt><dd>${reg.present ? `<span class="chip ok">${esc(t('confirmed'))}</span>` : `<span class="chip">${esc(t('not_checked_in'))}</span>`}</dd>
         </dl>
+        ${!isCancelled && ev.status !== 'closed' ? `<div class="row end mt-1"><button type="button" id="cancel-reg-btn" class="btn outline sm">Annuler mon inscription (libérer ma place)</button></div>` : ''}
       </section>
 
       ${onlineBox}
@@ -266,6 +297,50 @@ function renderDossier(data) {
       </section>
 
       ${accSection}
+
+      <section class="card stack-sm">
+        <h2 class="mb-0">${esc(t('req_new_title'))}</h2>
+        ${requests.length ? `
+          <div class="stack-sm">
+            ${requests.map((rq) => `
+              <div class="card-soft row between">
+                <div>
+                  <strong>${esc(rq.subject)}</strong>
+                  <div class="small muted">${esc(tl('reqType', rq.request_type))}${Number(rq.requested_amount) > 0 ? ` · ${esc(formatMoney(rq.requested_amount))}` : ''}</div>
+                  ${rq.resolution_note ? `<div class="small mt-1">${esc(rq.resolution_note)}</div>` : ''}
+                </div>
+                <span class="chip ${rq.status === 'approved' ? 'ok' : rq.status === 'rejected' ? 'danger' : rq.status === 'n2_approved' ? 'info' : 'warn'}">${esc(tl('reqStatus', rq.status))}</span>
+              </div>`).join('')}
+          </div>` : ''}
+        <form id="reg-req-form" class="stack-sm mt-1">
+          <div class="form-grid">
+            <div class="field">
+              <label for="rq-type">${esc(t('req_type_label'))}</label>
+              <select id="rq-type" name="request_type">
+                <option value="fee_waiver">${esc(tl('reqType', 'fee_waiver'))} (${esc(t('req_n2n3_badge'))})</option>
+                <option value="accommodation_grant">${esc(tl('reqType', 'accommodation_grant'))} (${esc(t('req_n2n3_badge'))})</option>
+                <option value="travel_grant">${esc(tl('reqType', 'travel_grant'))} (${esc(t('req_n2n3_badge'))})</option>
+                <option value="quota_extension">${esc(tl('reqType', 'quota_extension'))} (${esc(t('req_n2n3_badge'))})</option>
+                <option value="certificate_rectification">${esc(tl('reqType', 'certificate_rectification'))} (${esc(t('req_direct_badge'))})</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rq-amount">${esc(t('req_amount_label'))}</label>
+              <input id="rq-amount" name="requested_amount" type="number" min="0" step="100" value="0">
+            </div>
+            <div class="field field-full">
+              <label for="rq-subject">${esc(t('req_subject_label'))}</label>
+              <input id="rq-subject" name="subject" type="text" required minlength="4" maxlength="200">
+            </div>
+            <div class="field field-full">
+              <label for="rq-details">${esc(t('req_details_label'))}</label>
+              <textarea id="rq-details" name="details" required minlength="10"></textarea>
+            </div>
+          </div>
+          <div id="reg-req-error"></div>
+          <div class="row end"><button type="submit" class="btn outline sm" id="reg-req-submit">${esc(t('req_send_btn'))}</button></div>
+        </form>
+      </section>
     </div>
 
     <aside class="stack">
@@ -304,6 +379,16 @@ async function loadDossier(token) {
         }
       });
     }
+
+    qs('#cancel-reg-btn')?.addEventListener('click', async () => {
+      try {
+        const out = await regApi('/api/registrations/me/cancel', token, { method: 'POST', body: {} });
+        toast(out.waitlist_promoted ? 'Inscription annulée — place libérée et attribuée à la liste d’attente.' : 'Inscription annulée.', 'ok');
+        await loadDossier(token);
+      } catch (err) {
+        toast(err.message, 'danger');
+      }
+    });
 
     qsa('#pay-form .radio-card input').forEach((inp) => {
       inp.addEventListener('change', () => {
@@ -351,6 +436,33 @@ async function loadDossier(token) {
         }
       });
     });
+
+    const reqForm = qs('#reg-req-form');
+    if (reqForm) {
+      reqForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        qs('#reg-req-error').innerHTML = '';
+        const fd = new FormData(reqForm);
+        const btn = qs('#reg-req-submit');
+        btn.disabled = true;
+        try {
+          await regApi('/api/registrations/me/requests', token, {
+            method: 'POST',
+            body: {
+              request_type: fd.get('request_type'),
+              requested_amount: Number(fd.get('requested_amount') || 0),
+              subject: fd.get('subject'),
+              details: fd.get('details'),
+            },
+          });
+          toast(t('op_saved'), 'ok');
+          await loadDossier(token);
+        } catch (err) {
+          qs('#reg-req-error').innerHTML = formatErrorAlert(err);
+          btn.disabled = false;
+        }
+      });
+    }
   } catch (err) {
     root.innerHTML = `${formatErrorAlert(err)}<div class="mt-1"><a href="/" class="btn outline">${esc(t('back_portal'))}</a></div>`;
   }
@@ -425,6 +537,10 @@ async function loadNewRegistration(slug) {
           email: fd.get('email'),
           institution: fd.get('institution'),
           phone: fd.get('phone') || null,
+          dietary_needs: fd.get('dietary_needs') || 'standard',
+          accessibility_needs: fd.get('accessibility_needs') || null,
+          needs_meal: qs('#reg-meal')?.checked ?? true,
+          allow_waitlist: Boolean(qs('#reg-waitlist')?.checked),
           consent: qs('#reg-consent').checked,
         };
         const out = await api(`/api/public/events/${encodeURIComponent(slug)}/register`, {

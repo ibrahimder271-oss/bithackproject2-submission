@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { onLangChange, tl, translateStaticDom } from './i18n.js';
+import { onLangChange, t, tl, translateStaticDom } from './i18n.js';
 import { clearSessionCache, initShell } from './shell.js';
 import { esc, formatErrorAlert, qs, qsa } from './ui.js';
 
@@ -14,6 +14,17 @@ const DEMO_ACCOUNTS = [
   { email: 'auteur@usthb.dz', name: 'Dr. Karim Haddad', roleCode: 'EXT', dept: 'USTHB Alger' },
   { email: 'etudiant@univ-annaba.dz', name: 'Yacine Djebbar', roleCode: 'A1', dept: 'Département Informatique' },
 ];
+
+function populateRoleSelect() {
+  const sel = qs('#login-role-select');
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = [
+    `<option value="">${esc(t('login_role_placeholder'))}</option>`,
+    ...DEMO_ACCOUNTS.map((a) => `<option value="${esc(a.email)}">${esc(tl('role', a.roleCode))} — ${esc(a.name)} (${esc(a.email)})</option>`),
+  ].join('');
+  if (current) sel.value = current;
+}
 
 function nextTarget() {
   const next = new URLSearchParams(window.location.search).get('next');
@@ -70,7 +81,10 @@ async function boot() {
 
   onLangChange(() => {
     translateStaticDom();
-    if (session?.demo_mode) renderDemoAccounts();
+    if (session?.demo_mode) {
+      populateRoleSelect();
+      renderDemoAccounts();
+    }
   });
 
   qs('#login-form').addEventListener('submit', async (e) => {
@@ -78,8 +92,22 @@ async function boot() {
     await doLogin(qs('#login-email').value.trim(), qs('#login-password').value);
   });
 
+  const roleSelect = qs('#login-role-select');
+  if (roleSelect) {
+    roleSelect.addEventListener('change', () => {
+      const email = roleSelect.value;
+      if (!email) return;
+      qs('#login-email').value = email;
+      qs('#login-password').value = 'Demo@2026!';
+      qs('#login-error').innerHTML = '';
+      qs('#login-submit')?.focus();
+    });
+  }
+
   if (session?.demo_mode) {
     qs('#login-layout').className = 'layout-split';
+    qs('#login-role-box')?.classList.remove('hidden');
+    populateRoleSelect();
     qs('#demo-panel').classList.remove('hidden');
     renderDemoAccounts();
   }

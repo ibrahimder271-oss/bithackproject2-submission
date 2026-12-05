@@ -1,6 +1,6 @@
 import { api, formatDateRange, formatDateTime, formatMoney } from '../api.js';
 import { t, tl } from '../i18n.js';
-import { esc, eventStatusChip, formatErrorAlert, qs, qsa, toast } from '../ui.js';
+import { displayEventType, esc, eventStatusChip, formatErrorAlert, qs, qsa, toast } from '../ui.js';
 
 function renderConsolidatedSection(cons, eventTypes = []) {
   if (!cons) return '';
@@ -80,16 +80,22 @@ function renderConsolidatedSection(cons, eventTypes = []) {
 export async function renderDashboard({ session, container }) {
   const u = session.user;
   const isCons = ['N2', 'N3'].includes(u.role);
+  const canCollab = ['N3', 'N2', 'N1', 'N4', 'A2'].includes(u.role);
   try {
-    const [evRes, revRes, regRes, consRes, typesRes] = await Promise.all([
+    const [evRes, revRes, regRes, consRes, typesRes, collabRes] = await Promise.all([
       api('/api/events').catch(() => ({ events: [] })),
       api('/api/reviews').catch(() => ({ reviews: [] })),
       api('/api/registrations/mine').catch(() => ({ registrations: [] })),
       isCons ? api('/api/dashboards/consolidated').catch(() => null) : Promise.resolve(null),
       u.role === 'N3' ? api('/api/admin/event-types').catch(() => ({ types: [] })) : Promise.resolve({ types: [] }),
+      canCollab ? api('/api/collaborations').catch(() => ({ collaborations: [] })) : Promise.resolve({ collaborations: [] }),
     ]);
 
+    const collaborations = collabRes.collaborations || [];
+    const pendingCollabs = collaborations.filter((c) => c.status === 'submitted');
+
     const events = evRes.events || [];
+    const pendingBatches = evRes.pending_batches || [];
     const reviews = revRes.reviews || [];
     const registrations = regRes.registrations || [];
     const pendingValidation = events.filter((e) =>
@@ -107,6 +113,28 @@ export async function renderDashboard({ session, container }) {
       </div>
 
       ${renderConsolidatedSection(consRes, typesRes?.types || [])}
+
+      ${pendingBatches.length ? `
+        <section class="card stack-sm">
+          <div class="row between">
+            <h2 class="mb-0">${esc(t('dash_batches_title'))}</h2>
+            <span class="chip brand">${pendingBatches.length}</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Lot</th><th>${esc(t('verify_event'))}</th><th>Demandes / Montant</th><th>${esc(t('status'))}</th><th class="text-right">${esc(t('action'))}</th></tr></thead>
+              <tbody>
+                ${pendingBatches.map((b) => `<tr>
+                  <td><strong class="mono">${esc(b.batch_code)}</strong><div class="small muted">${esc(b.title)}</div></td>
+                  <td>${esc(b.event_title)}<div class="small muted">${esc(b.entity_name)}</div></td>
+                  <td class="mono">${b.total_requests} · ${esc(formatMoney(b.total_amount))}</td>
+                  <td><span class="chip ${b.status === 'n2_approved' ? 'info' : 'warn'}">${esc(tl('batchStatus', b.status))}</span></td>
+                  <td class="text-right"><a href="#/events/${b.event_id}/requests" class="btn sm">${esc(t('dash_examine'))}</a></td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>` : ''}
 
       ${pendingValidation.length ? `
         <section class="card stack-sm">
@@ -170,7 +198,7 @@ export async function renderDashboard({ session, container }) {
                     <strong>${esc(ev.title)}</strong>
                     <div class="small muted">${esc(ev.entity_name)} · ${esc(ev.organizer_name)} ${ev.has_overlap ? '<span class="chip warn">Chevauchement RG-15</span>' : ''}</div>
                   </td>
-                  <td>${esc(tl('eventType', ev.type))}</td>
+                  <td>${esc(displayEventType(ev))}</td>
                   <td>${eventStatusChip(ev.status)}</td>
                   <td class="mono">${esc(formatDateRange(ev.start_date, ev.end_date))}</td>
                   <td class="text-right"><a href="#/events/${ev.id}" class="btn outline sm">${esc(t('open_arrow'))}</a></td>
@@ -183,6 +211,37 @@ export async function renderDashboard({ session, container }) {
           <h2 class="mb-0">${esc(t('dash_welcome'))}</h2>
           <p class="muted mb-0">${esc(t('dash_welcome_sub'))}</p>
         </section>` : '')}
+
+      ${canCollab && pendingCollabs.length ? `
+        <section class="card stack-sm">
+          <div class="row between">
+            <div>
+              <h2 class="mb-0">Collaborations inter-universitaires &amp; Compétitions proposées</h2>
+              <p class="small muted mb-0">Demandes externes soumises par d'autres universités, laboratoires ou clubs étudiants.</p>
+            </div>
+            <span class="chip warn">${pendingCollabs.length} en attente</span>
+          </div>
+          <div class="stack-sm">
+            ${pendingCollabs.map((c) => `<div class="card-soft stack-sm collab-item" data-cid="${c.id}">
+              <div class="row between">
+                <div>
+                  <strong>${esc(c.title)}</strong>
+                  <div class="small muted">${esc(c.organization_name)}${c.city_country ? ` · ${esc(c.city_country)}` : ''} · Contact : ${esc(c.contact_name)} (${esc(c.contact_email)})</div>
+                </div>
+                <span class="chip info">${esc(c.kind)}</span>
+              </div>
+              <p class="small mb-0">${esc(c.description)}</p>
+              ${c.prizes_or_contribution ? `<div class="small"><strong>Prix / Contributions :</strong> ${esc(c.prizes_or_contribution)}</div>` : ''}
+              <div class="row between">
+                <label class="row small"><input type="checkbox" class="collab-draft-cb w-auto" checked> <span>Créer aussi un brouillon d'événement collaboratif à l'approbation</span></label>
+                <div class="row">
+                  <button type="button" class="btn secondary sm collab-review-btn" data-status="approved">Approuver</button>
+                  <button type="button" class="btn danger sm collab-review-btn" data-status="rejected">Refuser</button>
+                </div>
+              </div>
+            </div>`).join('')}
+          </div>
+        </section>` : ''}
 
       ${registrations.length ? `
         <section class="card stack-sm">
@@ -221,6 +280,33 @@ export async function renderDashboard({ session, container }) {
         }
       });
     }
+
+    qsa('.collab-review-btn', container).forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const card = btn.closest('.collab-item');
+        const cid = Number(card.dataset.cid);
+        const createDraft = Boolean(card.querySelector('.collab-draft-cb')?.checked);
+        btn.disabled = true;
+        try {
+          const out = await api(`/api/collaborations/${cid}/review`, {
+            method: 'POST',
+            body: {
+              status: btn.dataset.status,
+              create_event_draft: btn.dataset.status === 'approved' ? createDraft : false,
+            },
+          });
+          toast(`Collaboration ${btn.dataset.status === 'approved' ? 'approuvée' : 'refusée'}`, 'ok');
+          if (out.linked_event_id) {
+            window.location.hash = `#/events/${out.linked_event_id}`;
+          } else {
+            await renderDashboard({ session, container });
+          }
+        } catch (err) {
+          toast(err.message, 'danger');
+          btn.disabled = false;
+        }
+      });
+    });
   } catch (err) {
     container.innerHTML = formatErrorAlert(err);
   }

@@ -36,14 +36,14 @@ export async function renderCheckin({ container }) {
           <h2 class="mb-0">${esc(t('chk_cam_title'))}</h2>
           <button type="button" id="cam-toggle-btn" class="btn outline sm">${esc(t('chk_cam_start'))}</button>
         </div>
+        <div id="cam-note"></div>
         <div class="scanner-box">
-          <video id="qr-video" class="scanner-video hidden" playsinline muted></video>
-          <div id="qr-placeholder" class="stack-sm center small">
+          <video id="qr-video" class="scanner-video hidden" autoplay playsinline muted></video>
+          <div id="qr-placeholder" class="scanner-placeholder stack-sm center small">
             <div>${icon('qr', 'icon-lg')}</div>
-            <div>${esc(t('chk_cam_idle'))}</div>
+            <div id="qr-placeholder-text">${esc(t('chk_cam_idle'))}</div>
           </div>
         </div>
-        <div id="cam-note" class="small muted"></div>
       </div>
 
       <div class="stack">
@@ -119,30 +119,56 @@ export async function renderCheckin({ container }) {
     const btn = qs('#cam-toggle-btn', container);
     const video = qs('#qr-video', container);
     const placeholder = qs('#qr-placeholder', container);
+    const placeholderText = qs('#qr-placeholder-text', container);
     const note = qs('#cam-note', container);
+
+    const showCamNote = (msg, tone = 'info') => {
+      note.innerHTML = msg ? `<div class="alert ${tone} small">${esc(msg)}</div>` : '';
+    };
 
     if (scanning) {
       stopCamera();
+      video.srcObject = null;
       video.classList.add('hidden');
       placeholder.classList.remove('hidden');
+      if (placeholderText) placeholderText.textContent = t('chk_cam_idle');
       btn.textContent = t('chk_cam_start');
+      showCamNote('');
       return;
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      note.textContent = t('chk_cam_idle');
+      const msg = t('chk_cam_unsupported');
+      if (placeholderText) placeholderText.textContent = msg;
+      showCamNote(msg, 'warn');
       return;
     }
+
+    btn.disabled = true;
+    btn.textContent = t('chk_cam_starting');
+    if (placeholderText) placeholderText.textContent = t('chk_cam_starting');
+    showCamNote('');
+
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+      } catch (firstErr) {
+        if (firstErr?.name === 'OverconstrainedError' || firstErr?.name === 'NotFoundError') {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } else {
+          throw firstErr;
+        }
+      }
+
       video.srcObject = stream;
-      await video.play();
       video.classList.remove('hidden');
       placeholder.classList.add('hidden');
+      await video.play();
       btn.textContent = t('chk_cam_stop');
       scanning = true;
 
       if ('BarcodeDetector' in window) {
+        showCamNote(t('chk_cam_active'), 'ok');
         const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
         const tick = async () => {
           if (!scanning) return;
@@ -160,10 +186,27 @@ export async function renderCheckin({ container }) {
         };
         requestAnimationFrame(tick);
       } else {
-        note.textContent = t('chk_cam_idle');
+        showCamNote(t('chk_cam_no_detector'), 'info');
       }
     } catch (err) {
-      note.textContent = err.message;
+      stopCamera();
+      video.srcObject = null;
+      video.classList.add('hidden');
+      placeholder.classList.remove('hidden');
+      btn.textContent = t('chk_cam_start');
+
+      const msg = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+        ? t('chk_cam_denied')
+        : err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError'
+          ? t('chk_cam_not_found')
+          : err?.name === 'NotReadableError' || err?.name === 'TrackStartError'
+            ? t('chk_cam_busy')
+            : (err?.message || err?.name || t('chk_cam_unsupported'));
+
+      if (placeholderText) placeholderText.textContent = msg;
+      showCamNote(msg, 'danger');
+    } finally {
+      btn.disabled = false;
     }
   });
 }

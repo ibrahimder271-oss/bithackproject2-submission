@@ -11,6 +11,8 @@ USE r6_manifestations;
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS mock_asjp_records, mock_bib_records, mock_r13_reservations, mock_r13_rooms,
+  participant_requests, request_batches,
+  collaborations, event_surveys, event_partners,
   accommodation_bookings, accommodation_offers, notifications, audit_log, generated_documents,
   webhook_events, payment_attempts, registrations, event_fees, invited_speakers, program_items, program_sessions,
   review_scores, review_assignments, review_criteria, submission_files, submission_authors,
@@ -72,6 +74,10 @@ CREATE TABLE users (
   full_name          VARCHAR(150) NOT NULL,
   role               ENUM('A1','A2','A3','N1','N2','N3','N4','EXT') NOT NULL,
   institution        VARCHAR(200) NOT NULL,
+  specialty          VARCHAR(250) NULL,
+  academic_title     VARCHAR(200) NULL,
+  lab_unit           VARCHAR(200) NULL,
+  cv_json            LONGTEXT NULL,
   entity_id          INT UNSIGNED NULL,
   is_active          TINYINT(1) NOT NULL DEFAULT 1,
   token_version      INT UNSIGNED NOT NULL DEFAULT 0, -- incrémenté à la déconnexion : invalide les JWT émis
@@ -99,8 +105,13 @@ CREATE TABLE events (
   id                        INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   slug                      VARCHAR(120) NOT NULL,
   type                      VARCHAR(30) NOT NULL,
+  custom_type               VARCHAR(150) NULL,
   scope                     ENUM('local','national','international') NOT NULL DEFAULT 'local',
   format                    ENUM('presential','hybrid','online') NOT NULL DEFAULT 'presential',
+  is_competition            TINYINT(1) NOT NULL DEFAULT 0,
+  competition_prizes        TEXT NULL,
+  competition_rules         TEXT NULL,
+  partner_universities      VARCHAR(500) NULL,
   title                     VARCHAR(250) NOT NULL,
   title_en                  VARCHAR(250) NULL,
   cover_image               VARCHAR(255) NULL,
@@ -117,11 +128,13 @@ CREATE TABLE events (
   max_capacity              SMALLINT UNSIGNED NULL,
   estimated_budget          DECIMAL(12,2) NULL,
   budget_breakdown          TEXT NULL,
+  actual_expenses           DECIMAL(12,2) NOT NULL DEFAULT 0,
   allocated_budget          DECIMAL(12,2) NULL,
   budget_code               VARCHAR(40) NULL,
   resources_allocated       TEXT NULL,
   status                    ENUM('draft','submitted','n1_approved','n2_approved','validated','returned','closed','cancelled','postponed') NOT NULL DEFAULT 'draft',
   return_reason             TEXT NULL,
+  cancel_reason             VARCHAR(500) NULL,
   cfp_open_date             DATETIME NULL,
   cfp_deadline              DATETIME NULL,
   review_deadline           DATETIME NULL,
@@ -185,6 +198,7 @@ CREATE TABLE committee_members (
   committee    ENUM('scientific','organization') NOT NULL DEFAULT 'scientific',
   role         ENUM('chair','reviewer','org_chair','treasurer','logistics','communication','volunteer') NOT NULL,
   affiliation  VARCHAR(200) NOT NULL,
+  specialty    VARCHAR(250) NULL,
   is_external  TINYINT(1) NOT NULL DEFAULT 0,
   invited_at   DATETIME NOT NULL,
   accepted_at  DATETIME NULL,
@@ -221,6 +235,7 @@ CREATE TABLE submissions (
   status            ENUM('submitted','under_review','reviewed','accepted','rejected','minor_revision','revised','withdrawn') NOT NULL DEFAULT 'submitted',
   decision          ENUM('accepted','rejected','minor_revision') NULL,
   accepted_format   ENUM('oral','poster') NULL,
+  award             ENUM('best_paper','best_poster') NULL,
   decision_comment  TEXT NULL,
   decided_by        INT UNSIGNED NULL,
   decided_at        DATETIME NULL,
@@ -374,10 +389,13 @@ CREATE TABLE registrations (
   email              VARCHAR(190) NOT NULL,
   phone              VARCHAR(30) NULL,
   institution        VARCHAR(200) NOT NULL,
+  dietary_needs      ENUM('standard','vegetarian','gluten_free','diabetic','other') NOT NULL DEFAULT 'standard',
+  accessibility_needs VARCHAR(250) NULL,
+  needs_meal         TINYINT(1) NOT NULL DEFAULT 1,
   consent_given      TINYINT(1) NOT NULL DEFAULT 1,
   consent_at         DATETIME NULL,
   amount             DECIMAL(10,2) NOT NULL,
-  status             ENUM('pending_payment','paid','cancelled') NOT NULL DEFAULT 'pending_payment',
+  status             ENUM('pending_payment','paid','cancelled','waitlisted') NOT NULL DEFAULT 'pending_payment',
   access_token_hash  CHAR(64) NOT NULL,     -- le participant externe accède à son dossier sans compte
   resume_token_hash  CHAR(64) NULL,         -- lien de reprise envoyé par e-mail (nouvelle demande avec le même e-mail)
   badge_code         CHAR(20) NOT NULL,     -- code du QR du badge (scan ATS)
@@ -428,8 +446,8 @@ CREATE TABLE webhook_events (
 -- Documents générés (D-01 … D-05, RG-11 : tous avec QR vérifiable)
 CREATE TABLE generated_documents (
   id                 INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  type               ENUM('receipt','badge','attestation','comm_attestation','reviewer_attestation','org_attestation','volunteer_attestation','program_pdf','abstracts_book','participants_list','attendance_sheet','proceedings','review_report','final_report') NOT NULL,
-  target_type        ENUM('registration','submission','event','committee','assignment','session') NOT NULL,
+  type               ENUM('receipt','badge','attestation','comm_attestation','reviewer_attestation','org_attestation','volunteer_attestation','program_pdf','abstracts_book','participants_list','attendance_sheet','proceedings','review_report','final_report','invitation_letter','award_attestation') NOT NULL,
+  target_type        ENUM('registration','submission','event','committee','assignment','session','speaker') NOT NULL,
   target_id          INT UNSIGNED NOT NULL,
   event_id           INT UNSIGNED NOT NULL,
   verification_code  CHAR(20) NOT NULL,
@@ -498,6 +516,63 @@ CREATE TABLE accommodation_bookings (
   CONSTRAINT chk_booking_nights CHECK (nights BETWEEN 1 AND 14)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Co-organisateurs et sponsors (Bonus M1/M7)
+CREATE TABLE event_partners (
+  id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id            INT UNSIGNED NOT NULL,
+  name                VARCHAR(200) NOT NULL,
+  kind                ENUM('co_organizer','sponsor') NOT NULL DEFAULT 'co_organizer',
+  logo_url            VARCHAR(255) NULL,
+  website             VARCHAR(300) NULL,
+  contribution_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_partners_event (event_id),
+  CONSTRAINT fk_partners_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Questionnaire de satisfaction post-événement (Bonus M6)
+CREATE TABLE event_surveys (
+  id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id          INT UNSIGNED NOT NULL,
+  registration_id   INT UNSIGNED NULL,
+  overall_rating    TINYINT UNSIGNED NOT NULL,
+  org_rating        TINYINT UNSIGNED NOT NULL,
+  scientific_rating TINYINT UNSIGNED NOT NULL,
+  comment           TEXT NULL,
+  created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_survey_reg (event_id, registration_id),
+  INDEX idx_survey_event (event_id),
+  CONSTRAINT fk_survey_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  CONSTRAINT chk_survey_ratings CHECK (overall_rating BETWEEN 1 AND 5 AND org_rating BETWEEN 1 AND 5 AND scientific_rating BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Collaborations inter-universitaires & Compétitions étudiantes
+CREATE TABLE collaborations (
+  id                     INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kind                   ENUM('university_collab','student_competition','partnership') NOT NULL DEFAULT 'university_collab',
+  title                  VARCHAR(250) NOT NULL,
+  organization_name      VARCHAR(200) NOT NULL,
+  organization_type      ENUM('university','research_lab','enterprise','student_club','other') NOT NULL DEFAULT 'university',
+  city_country           VARCHAR(150) NULL,
+  contact_name           VARCHAR(150) NOT NULL,
+  contact_email          VARCHAR(190) NOT NULL,
+  contact_phone          VARCHAR(30) NULL,
+  description            TEXT NOT NULL,
+  objectives             TEXT NULL,
+  proposed_dates         VARCHAR(150) NULL,
+  expected_participants  SMALLINT UNSIGNED NULL,
+  prizes_or_contribution VARCHAR(400) NULL,
+  linked_event_id        INT UNSIGNED NULL,
+  status                 ENUM('submitted','approved','rejected') NOT NULL DEFAULT 'submitted',
+  review_note            TEXT NULL,
+  reviewed_by            INT UNSIGNED NULL,
+  reviewed_at            DATETIME NULL,
+  created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_collab_status (status, kind),
+  CONSTRAINT fk_collab_event FOREIGN KEY (linked_event_id) REFERENCES events(id) ON DELETE SET NULL,
+  CONSTRAINT fk_collab_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- =====================================================================
 --  Systèmes externes SIMULÉS (mocks) — R13 salles, BIB, ASJP/CERIST
 -- =====================================================================
@@ -537,4 +612,73 @@ CREATE TABLE mock_asjp_records (
   metadata     TEXT NOT NULL,
   created_at   DATETIME NOT NULL,
   UNIQUE KEY uq_asjp_doi (doi)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =====================================================================
+--  Demandes des participants, tri IA et lots d'approbation N2 → N3
+-- =====================================================================
+CREATE TABLE request_batches (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id         INT UNSIGNED NOT NULL,
+  batch_code       VARCHAR(40) NOT NULL,
+  title            VARCHAR(200) NOT NULL,
+  created_by       INT UNSIGNED NOT NULL,
+  ai_summary       TEXT NULL,
+  organizer_note   TEXT NULL,
+  total_requests   INT UNSIGNED NOT NULL DEFAULT 0,
+  total_amount     DECIMAL(12,2) NOT NULL DEFAULT 0,
+  status           ENUM('draft','pending_n2','n2_approved','approved','rejected') NOT NULL DEFAULT 'draft',
+  n2_decided_by    INT UNSIGNED NULL,
+  n2_decision      ENUM('approved','rejected') NULL,
+  n2_opinion       TEXT NULL,
+  n2_decided_at    DATETIME NULL,
+  n3_decided_by    INT UNSIGNED NULL,
+  n3_decision      ENUM('approved','rejected') NULL,
+  n3_opinion       TEXT NULL,
+  n3_budget_code   VARCHAR(40) NULL,
+  n3_decided_at    DATETIME NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_batch_code (batch_code),
+  INDEX idx_batch_event_status (event_id, status),
+  CONSTRAINT fk_batch_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_batch_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_batch_n2 FOREIGN KEY (n2_decided_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_batch_n3 FOREIGN KEY (n3_decided_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE participant_requests (
+  id                     INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id               INT UNSIGNED NOT NULL,
+  registration_id        INT UNSIGNED NULL,
+  user_id                INT UNSIGNED NULL,
+  requester_name         VARCHAR(150) NOT NULL,
+  requester_email        VARCHAR(190) NOT NULL,
+  institution            VARCHAR(200) NOT NULL,
+  participant_category   ENUM('presenter','listener','student') NOT NULL DEFAULT 'listener',
+  request_type           ENUM('fee_waiver','accommodation_grant','travel_grant','quota_extension','certificate_rectification') NOT NULL,
+  subject                VARCHAR(200) NOT NULL,
+  details                TEXT NOT NULL,
+  requested_amount       DECIMAL(10,2) NOT NULL DEFAULT 0,
+  requires_dean_director TINYINT(1) NOT NULL DEFAULT 1,
+  priority_score         TINYINT UNSIGNED NOT NULL DEFAULT 50,
+  ai_recommendation      ENUM('approve','escalate_batch','waitlist','reject') NULL,
+  ai_confidence          TINYINT UNSIGNED NULL,
+  ai_rationale           TEXT NULL,
+  ai_analyzed_at         DATETIME NULL,
+  status                 ENUM('pending','ai_triaged','in_batch','n2_approved','approved','rejected','waitlisted') NOT NULL DEFAULT 'pending',
+  batch_id               INT UNSIGNED NULL,
+  resolution_note        TEXT NULL,
+  resolved_by            INT UNSIGNED NULL,
+  resolved_at            DATETIME NULL,
+  created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_req_event_status (event_id, status),
+  INDEX idx_req_batch (batch_id),
+  INDEX idx_req_reg (registration_id),
+  CONSTRAINT fk_req_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  CONSTRAINT fk_req_reg FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE SET NULL,
+  CONSTRAINT fk_req_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_req_batch FOREIGN KEY (batch_id) REFERENCES request_batches(id) ON DELETE SET NULL,
+  CONSTRAINT fk_req_resolver FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

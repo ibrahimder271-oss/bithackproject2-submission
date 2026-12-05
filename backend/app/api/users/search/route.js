@@ -11,9 +11,9 @@ export const GET = route(async (request) => {
   if (q.length < 2) return json({ users: [] });
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const rows = await query(
-    `SELECT id, full_name, email, institution, role FROM users
-      WHERE is_active = 1 AND password_hash IS NOT NULL AND (full_name LIKE ? OR email LIKE ?) ORDER BY full_name LIMIT 15`,
-    [like, like],
+    `SELECT id, full_name, email, institution, specialty, role FROM users
+      WHERE is_active = 1 AND password_hash IS NOT NULL AND (full_name LIKE ? OR email LIKE ? OR specialty LIKE ?) ORDER BY full_name LIMIT 15`,
+    [like, like, like],
   );
   return json({ users: rows });
 });

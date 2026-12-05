@@ -9,7 +9,13 @@ export const EVENT_TYPE_LABELS = {
   workshop: 'Workshop ou atelier',
   journee_doctorale: 'Journée doctorale',
   table_ronde: 'Table ronde ou conférence-débat',
+  autre: 'Autre / Événement personnalisé',
 };
+
+export function eventTypeLabel(ev) {
+  if (ev?.type === 'autre' && ev?.custom_type) return ev.custom_type;
+  return EVENT_TYPE_LABELS[ev?.type] || ev?.type || '';
+}
 
 export const FORMAT_LABELS = {
   presential: 'Présentiel',
@@ -56,6 +62,16 @@ export const DOC_LABELS = {
   proceedings: "Livre d'actes",
   review_report: "Rapport d'évaluation anonymisé",
   final_report: 'Rapport final',
+  invitation_letter: "Lettre d'invitation officielle (Visa)",
+  award_attestation: 'Certificat de distinction (Prix)',
+};
+
+export const REQUEST_TYPE_LABELS = {
+  fee_waiver: "Exonération / bourse d'inscription",
+  accommodation_grant: 'Hébergement en résidence universitaire',
+  travel_grant: 'Frais de mission / déplacement',
+  quota_extension: 'Extension de quota / priorité',
+  certificate_rectification: 'Rectification attestation / badge',
 };
 
 export function formatMoney(amount) {

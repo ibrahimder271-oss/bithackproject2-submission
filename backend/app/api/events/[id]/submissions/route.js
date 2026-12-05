@@ -4,23 +4,23 @@ import { canDecide, loadEvent, requireEventAccess } from '@/lib/rbac';
 import { chairDashboard, createSubmission } from '@/lib/submissions';
 import { config } from '@/lib/config';
 import { enforce, MIN } from '@/lib/rateLimit';
-import { remindLateReviewers, runAssignment } from '@/lib/review';
-import { nowSql } from '@/lib/db';
+import { getAssignmentRecommendations, remindLateReviewers } from '@/lib/review';
 
-/** CO-06 — Tableau de bord du président (ou de l'organisateur) */
+/** CO-06 — Tableau de bord du président / organisateur (affectation soumise à approbation) */
 export const GET = route(async (request, ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
   const { event, access } = await requireEventAccess(user, intParam(id), ['chair', 'manage']);
-  // Tâches automatiques « paresseuses » : assignation à la clôture + relances (en plus du cron)
-  if (event.status === 'validated' && !event.assignment_done_at && event.cfp_deadline && event.cfp_deadline < nowSql()) {
-    await runAssignment(event.id, null, null);
-  }
   if (event.assignment_done_at) await remindLateReviewers(event.id);
-  const fresh = await loadEvent(event.id);
+  const [fresh, recPreview] = await Promise.all([
+    loadEvent(event.id),
+    getAssignmentRecommendations(event.id),
+  ]);
   return json({
     ...(await chairDashboard(event.id)),
     can_decide: canDecide(access),
+    can_approve_assignment: access.manage || access.chair,
+    pending_recommendations: recPreview.submissions || [],
     assignment_done_at: fresh.assignment_done_at,
     cfp_deadline: fresh.cfp_deadline,
     reviewers_per_submission: fresh.reviewers_per_submission,

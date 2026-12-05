@@ -4,11 +4,16 @@ import { eventDraftSchema } from '@/lib/validation';
 import { canCreateEvent, visibleEvents } from '@/lib/rbac';
 import { forbidden } from '@/lib/errors';
 import { saveEvent } from '@/lib/events';
+import { pendingBatchesForValidator } from '@/lib/requests';
 
-/** Liste des événements visibles selon le rôle (matrice RBAC) */
+/** Liste des événements visibles selon le rôle (matrice RBAC) + lots N2/N3 en attente */
 export const GET = route(async () => {
   const user = await requireUser();
-  return json({ events: await visibleEvents(user) });
+  const [events, pendingBatches] = await Promise.all([
+    visibleEvents(user),
+    pendingBatchesForValidator(user),
+  ]);
+  return json({ events, pending_batches: pendingBatches });
 });
 
 /** EV-01 — Création d'une proposition (brouillon) : A2 ou N4 uniquement */

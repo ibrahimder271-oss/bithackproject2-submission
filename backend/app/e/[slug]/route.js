@@ -1,5 +1,5 @@
 import { cfpState, publicEvent } from '@/lib/events';
-import { EVENT_TYPE_LABELS, formatDate, formatDateTime, formatMoney } from '@/lib/labels';
+import { FORMAT_LABELS, eventTypeLabel, formatDate, formatDateTime, formatMoney } from '@/lib/labels';
 import { accommodationOffers, eventOpenForRegistration } from '@/lib/registrations';
 
 export const runtime = 'nodejs';
@@ -48,8 +48,13 @@ function renderEventHtml(ev, accommodation) {
     : '<p class="muted">Le programme sera publié à partir des communications acceptées.</p>';
 
   const committeeHtml = ev.committee.length
-    ? `<ul class="list-plain">${ev.committee.map((m) => `
-      <li><strong>${esc(m.full_name)}</strong> — <span class="muted">${esc(m.affiliation)}</span>${m.role === 'chair' ? ' <span class="chip brand">Président(e)</span>' : ''}</li>`).join('')}</ul>`
+    ? `<ul class="list-plain">${ev.committee.map((m) => {
+        const nameHtml = m.committee === 'scientific' && m.user_id
+          ? `<a href="/cv.html?id=${encodeURIComponent(m.user_id)}" class="committee-link"><strong>${esc(m.full_name)}</strong></a>`
+          : `<strong>${esc(m.full_name)}</strong>`;
+        return `
+      <li>${nameHtml} — <span class="muted">${esc(m.affiliation)}</span>${m.role === 'chair' ? ' <span class="chip brand">Président(e)</span>' : ''}</li>`;
+      }).join('')}</ul>`
     : '<p class="muted">—</p>';
 
   const feesHtml = ['presenter', 'listener', 'student']
@@ -82,36 +87,39 @@ function renderEventHtml(ev, accommodation) {
       </section>`
     : '';
 
+  const partnersHtml = ev.partners?.length
+    ? `<section class="card"><h2>Co-organisateurs &amp; Sponsors</h2><ul class="list-plain">${ev.partners.map((p) => `
+        <li class="row between"><span><strong>${esc(p.name)}</strong></span><span class="chip">${esc(p.kind === 'co_organizer' ? 'Co-organisateur' : 'Sponsor')}</span></li>`).join('')}</ul></section>`
+    : '';
+  const compHtml = ev.is_competition
+    ? `<section class="card stack-sm"><h2>Compétition étudiante &amp; Collaboration</h2>
+        ${ev.partner_universities ? `<p class="mb-0"><strong>Partenaires :</strong> ${esc(ev.partner_universities)}</p>` : ''}
+        ${ev.competition_prizes ? `<p class="mb-0"><strong>Prix :</strong> ${esc(ev.competition_prizes)}</p>` : ''}
+        ${ev.competition_rules ? `<p class="small muted mb-0"><strong>Règlement :</strong> ${esc(ev.competition_rules)}</p>` : ''}
+      </section>`
+    : '';
   const altTitle = ev.title_en && ev.title_en !== ev.title ? ev.title_en : '';
-  const coverHay = `${ev.title || ''} ${ev.title_en || ''} ${ev.slug || ''}`.toLowerCase();
-  const coverUrl = ev.cover_image || (
-    /cyber|sécurit|securit|syst|rés|res|crypto/.test(coverHay) ? '/assets/events/cyber-sec.jpg'
-      : /\bia\b|\bai\b|intelligen|informati|data|taln|nlp/.test(coverHay) ? '/assets/events/ai-conf.jpg'
-      : /workshop|atelier|méca|meca|embarqu|robot|génie|genie|auto/.test(coverHay) || ['workshop', 'journee_etude'].includes(ev.type) ? '/assets/events/engineering-workshop.jpg'
-      : '/assets/events/science-research.jpg'
-  );
+  const hasCover = Boolean(ev.cover_image);
 
   return `<section class="hero">
-    <div class="inner hero-cover-grid">
-      <div>
-        <div class="row mb-1">
-          <span class="chip brand">${esc(EVENT_TYPE_LABELS[ev.type] || ev.type)}</span>
-          <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
-        </div>
-        <h1>${esc(ev.title)}</h1>
-        ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
-        <div class="meta">
-          <span>${esc(dateRange)}</span>
-          <span>${esc(ev.location || '—')}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
-          <span>${esc(ev.entity_name)}</span>
-        </div>
-        <div class="actions">
-          ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
-          ${cfpStatus === 'open' ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">Soumettre une communication</a>` : ''}
-        </div>
+    ${hasCover ? `<img class="hero-bg-img" src="${esc(ev.cover_image)}" alt=""><div class="hero-bg-scrim" aria-hidden="true"></div>` : ''}
+    <div class="inner">
+      <div class="row mb-1">
+        <span class="chip brand">${esc(eventTypeLabel(ev))}</span>
+        <span class="chip info">${esc(FORMAT_LABELS[ev.format || 'presential'] || ev.format || 'Présentiel')}</span>
+        ${ev.is_competition ? '<span class="chip ok">Compétition étudiante</span>' : ''}
+        <span class="chip ${esc(cfp.tone)}">${esc(cfp.label)}</span>
       </div>
-      <div class="hero-cover-frame">
-        <img src="${esc(coverUrl)}" alt="${esc(ev.title)}">
+      <h1>${esc(ev.title)}</h1>
+      ${altTitle ? `<p class="muted mb-1">${esc(altTitle)}</p>` : ''}
+      <div class="meta">
+        <span>${esc(dateRange)}</span>
+        <span>${esc(ev.location || '—')}${ev.room ? ` · ${esc(ev.room.name)}` : ''}</span>
+        <span>${esc(ev.entity_name)}</span>
+      </div>
+      <div class="actions">
+        ${regOpen ? `<a class="btn light" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
+        ${cfpStatus === 'open' ? `<a class="btn outline-light" href="/app.html#/submit/${slugEnc}">Soumettre une communication</a>` : ''}
       </div>
     </div>
   </section>
@@ -123,6 +131,7 @@ function renderEventHtml(ev, accommodation) {
           <p>${esc(ev.description || '—')}</p>
           ${ev.objectives ? `<div><h3>Objectifs</h3><p>${esc(ev.objectives)}</p></div>` : ''}
         </section>
+        ${compHtml}
         <section class="card" aria-labelledby="h-ev.themes">
           <h2 id="h-ev.themes">Thèmes</h2>
           ${themesHtml}
@@ -150,10 +159,11 @@ function renderEventHtml(ev, accommodation) {
         <section class="card" aria-labelledby="h-ev.fees">
           <h2 id="h-ev.fees">Tarifs d’inscription</h2>
           <ul class="list-plain">${feesHtml}</ul>
-          ${regOpen ? `<a class="btn block mt-1" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
         </section>
+        ${partnersHtml}
         ${accommodationHtml}
         ${publicationsHtml}
+        ${regOpen ? `<a class="btn lg block" href="/register.html?event=${slugEnc}">S’inscrire</a>` : ''}
         <p class="small muted">Organisation : ${esc(ev.organizer_name)}</p>
       </aside>
     </div>

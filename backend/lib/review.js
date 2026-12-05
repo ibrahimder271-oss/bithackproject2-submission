@@ -1,8 +1,9 @@
 import { exec, nowSql, one, placeholders, query, toSqlDateTime, tx } from './db.js';
 import { audit } from './audit.js';
 import { notifyUser } from './notify.js';
-import { computeAssignments } from './assignment.js';
-import { conflict, notFound } from './errors.js';
+import { computeAssignments, computeRecommendedAssignments } from './assignment.js';
+import { badRequest, conflict, notFound } from './errors.js';
+import { normalizeInstitution } from './validation.js';
 import { buildReviewReport, ensureDocument } from './documents.js';
 import { DECISION_LABELS } from './labels.js';
 import { loadEvent } from './rbac.js';
@@ -12,85 +13,169 @@ import { invalidatePublic } from './cache.js';
  * W2 étape 2 — À la clôture de l'appel, assignation automatique (CO-03).
  * Idempotent : ne complète que les soumissions qui n'ont pas encore N évaluateurs actifs.
  */
-export async function runAssignment(eventId, actorId = null, ip = null) {
+async function loadAssignmentContext(eventId) {
   const event = await loadEvent(eventId);
   const subs = await query(
-    `SELECT id, submitter_id FROM submissions WHERE event_id = ? AND status IN ('submitted','under_review')`,
+    `SELECT s.id, s.number, s.title, s.abstract, s.keywords, s.submitter_id, s.status, th.title AS theme_title
+       FROM submissions s
+       LEFT JOIN themes th ON th.id = s.theme_id
+      WHERE s.event_id = ? AND s.status IN ('submitted','under_review')`,
     [eventId],
   );
   const reviewers = await query(
-    `SELECT cm.user_id, cm.affiliation, u.email,
+    `SELECT cm.user_id, cm.affiliation, COALESCE(cm.specialty, u.specialty) AS specialty, u.full_name, u.email,
             (SELECT COUNT(*) FROM review_assignments ra JOIN submissions s2 ON s2.id = ra.submission_id
               WHERE ra.reviewer_id = cm.user_id AND s2.event_id = cm.event_id AND ra.status <> 'coi_declined') AS load_count
        FROM committee_members cm JOIN users u ON u.id = cm.user_id
       WHERE cm.event_id = ? AND cm.committee = 'scientific' AND cm.role = 'reviewer' AND u.is_active = 1`,
     [eventId],
   );
+  if (!subs.length) return { event, subs: [], reviewers, authors: [], allAssigns: [] };
+  const ids = subs.map((s) => s.id);
+  const [authors, allAssigns] = await Promise.all([
+    query(`SELECT submission_id, email, affiliation FROM submission_authors WHERE submission_id IN (${placeholders(ids)})`, ids),
+    query(`SELECT submission_id, reviewer_id, status FROM review_assignments WHERE submission_id IN (${placeholders(ids)})`, ids),
+  ]);
+  return { event, subs, reviewers, authors, allAssigns };
+}
+
+/** Prévisualisation des recommandations par spécialité (sans aucune écriture : le superviseur/organisateur a le dernier mot) */
+export async function getAssignmentRecommendations(eventId) {
+  const { event, subs, reviewers, authors, allAssigns } = await loadAssignmentContext(eventId);
+  if (!subs.length) return { submissions: [], shortfalls: [], requires_approval: false };
+
+  const eventContext = `${event.title} ${event.description || ''}`;
+  const eligibleInput = subs.map((s) => {
+    const subRows = allAssigns.filter((e) => e.submission_id === s.id);
+    const activeIds = subRows.filter((e) => e.status !== 'coi_declined').map((e) => e.reviewer_id);
+    return {
+      id: s.id,
+      number: s.number,
+      title: s.title,
+      theme: s.theme_title || '',
+      keywords: s.keywords || '',
+      abstract: s.abstract || '',
+      submitterId: s.submitter_id,
+      authors: authors.filter((a) => a.submission_id === s.id),
+      alreadyAssigned: subRows.map((e) => e.reviewer_id),
+      activeAssigned: activeIds,
+    };
+  }).filter((s) => s.activeAssigned.length < event.reviewers_per_submission);
+
+  if (!eligibleInput.length) return { submissions: [], shortfalls: [], requires_approval: false };
+
+  const { assignments, candidatesBySubmission, shortfalls } = computeRecommendedAssignments(
+    eligibleInput,
+    reviewers.map((r) => ({ userId: r.user_id, name: r.full_name, email: r.email, affiliation: r.affiliation, specialty: r.specialty, load: Number(r.load_count) })),
+    event.reviewers_per_submission,
+    eventContext,
+  );
+
+  return {
+    requires_approval: true,
+    reviewers_per_submission: event.reviewers_per_submission,
+    submissions: eligibleInput.map((s) => ({
+      submission_id: s.id,
+      number: s.number,
+      title: s.title,
+      theme: s.theme,
+      keywords: s.keywords,
+      needed: Math.max(0, event.reviewers_per_submission - s.activeAssigned.length),
+      already_assigned: s.activeAssigned,
+      recommended_ids: assignments.filter((a) => a.submissionId === s.id).map((a) => a.reviewerId),
+      candidates: candidatesBySubmission.get(s.id) || [],
+    })),
+    shortfalls,
+  };
+}
+
+/**
+ * W2 étape 2 — Affectation finale approuvée par l'organisateur/superviseur (avec recommandations intelligentes).
+ * Idempotent et vérifie strictement les règles anti-COI CO-03 même en choix manuel.
+ */
+export async function runAssignment(eventId, actorId = null, ip = null, approvedAssignments = null) {
+  const { event, subs, reviewers, authors, allAssigns } = await loadAssignmentContext(eventId);
   if (!subs.length) {
     await exec('UPDATE events SET assignment_done_at = ? WHERE id = ?', [nowSql(), eventId]);
     return { assigned: 0, shortfalls: [] };
   }
-  const ids = subs.map((s) => s.id);
-  const authors = await query(
-    `SELECT submission_id, email, affiliation FROM submission_authors WHERE submission_id IN (${placeholders(ids)})`, ids,
-  );
-  const allAssigns = await query(
-    `SELECT submission_id, reviewer_id, status FROM review_assignments WHERE submission_id IN (${placeholders(ids)})`, ids,
-  );
-  const input = subs.map((s) => {
-    const subRows = allAssigns.filter((e) => e.submission_id === s.id);
-    const activeCount = subRows.filter((e) => e.status !== 'coi_declined').length;
-    const declinedCount = subRows.filter((e) => e.status === 'coi_declined').length;
-    // On exclut tous les évaluateurs déjà ou anciennement assignés (y compris ceux en COI)
-    const excluded = subRows.map((e) => e.reviewer_id);
-    // Pour computeAssignments, on simule le nombre d'assignations déjà actives
-    const virtualAlready = Array.from({ length: activeCount }, (_, idx) => excluded[idx] ?? -1 - idx);
-    return {
-      id: s.id,
-      submitterId: s.submitter_id,
-      authors: authors.filter((a) => a.submission_id === s.id),
-      alreadyAssigned: [...new Set([...excluded, ...virtualAlready])].slice(0, activeCount + declinedCount),
-      activeCount,
-    };
-  });
 
-  // Filtrer proprement en préservant computeAssignments pour chaque soumission selon activeCount
-  const eligibleInput = input.map((s) => ({
-    id: s.id,
-    submitterId: s.submitterId,
-    authors: s.authors,
-    alreadyAssigned: allAssigns.filter((e) => e.submission_id === s.id).map((e) => e.reviewer_id),
-  }));
-  // Ajuster le besoin exact par soumission (N - activeCount) en filtrant ceux déjà à N actifs
-  const needMap = new Map(input.map((s) => [s.id, Math.max(0, event.reviewers_per_submission - s.activeCount)]));
-  const filteredInput = eligibleInput.filter((s) => needMap.get(s.id) > 0);
-  if (!filteredInput.length) {
-    await exec('UPDATE events SET assignment_done_at = COALESCE(assignment_done_at, ?) WHERE id = ?', [nowSql(), eventId]);
-    return { assigned: 0, shortfalls: [] };
-  }
+  const eventContext = `${event.title} ${event.description || ''}`;
+  const reviewerMap = new Map(reviewers.map((r) => [r.user_id, {
+    userId: r.user_id, name: r.full_name, email: r.email, affiliation: r.affiliation,
+    inst: normalizeInstitution(r.affiliation), specialty: r.specialty, load: Number(r.load_count),
+  }]));
+  const subMap = new Map(subs.map((s) => [s.id, s]));
 
-  // Remplacer alreadyAssigned par un tableau de longueur activeCount contenant aussi les IDs COI pour l'exclusion
-  const { assignments: rawAssignments, shortfalls } = computeAssignments(
-    filteredInput,
-    reviewers.map((r) => ({ userId: r.user_id, email: r.email, affiliation: r.affiliation, load: Number(r.load_count) })),
-    event.reviewers_per_submission,
-  );
-  // computeAssignments assigne jusqu'à N - alreadyAssigned.length ; si COI existait, on complète si nécessaire
-  const assignments = [...rawAssignments];
-  for (const s of filteredInput) {
-    const need = needMap.get(s.id);
-    const got = assignments.filter((a) => a.submissionId === s.id);
-    if (got.length < need) {
-      const taken = new Set([...s.alreadyAssigned, ...got.map((a) => a.reviewerId)]);
-      const extra = computeAssignments(
-        [{ ...s, alreadyAssigned: [...taken] }],
-        reviewers.filter((r) => !taken.has(r.user_id)).map((r) => ({
-          userId: r.user_id, email: r.email, affiliation: r.affiliation,
-          load: Number(r.load_count) + assignments.filter((a) => a.reviewerId === r.user_id).length,
-        })),
-        need - got.length + taken.size,
-      );
-      assignments.push(...extra.assignments.slice(0, need - got.length));
+  let assignments = [];
+  let shortfalls = [];
+
+  if (Array.isArray(approvedAssignments) && approvedAssignments.length) {
+    for (const item of approvedAssignments) {
+      const sub = subMap.get(item.submission_id);
+      if (!sub) throw badRequest(`Soumission #${item.submission_id} invalide pour cet événement.`);
+      const subAuthors = authors.filter((a) => a.submission_id === sub.id);
+      const insts = new Set(subAuthors.map((a) => normalizeInstitution(a.affiliation)));
+      const emails = new Set(subAuthors.map((a) => String(a.email || '').toLowerCase()));
+      const taken = new Set(allAssigns.filter((e) => e.submission_id === sub.id).map((e) => e.reviewer_id));
+
+      for (const revId of item.reviewer_ids) {
+        if (taken.has(revId)) continue;
+        const r = reviewerMap.get(revId);
+        if (!r) throw badRequest(`L'évaluateur #${revId} n'est pas membre actif du comité scientifique.`);
+        if (r.userId === sub.submitter_id || emails.has(String(r.email || '').toLowerCase()) || insts.has(r.inst)) {
+          throw conflict(`Conflit d'intérêt (CO-03) : ${r.name} ne peut pas évaluer ${sub.number}.`);
+        }
+        taken.add(revId);
+        assignments.push({ submissionId: sub.id, reviewerId: revId });
+      }
+    }
+  } else {
+    const eligibleInput = subs.map((s) => {
+      const subRows = allAssigns.filter((e) => e.submission_id === s.id);
+      const activeCount = subRows.filter((e) => e.status !== 'coi_declined').length;
+      return {
+        id: s.id,
+        title: s.title,
+        theme: s.theme_title || '',
+        keywords: s.keywords || '',
+        abstract: s.abstract || '',
+        submitterId: s.submitter_id,
+        authors: authors.filter((a) => a.submission_id === s.id),
+        alreadyAssigned: subRows.map((e) => e.reviewer_id),
+        activeCount,
+      };
+    }).filter((s) => s.activeCount < event.reviewers_per_submission);
+
+    if (!eligibleInput.length) {
+      await exec('UPDATE events SET assignment_done_at = COALESCE(assignment_done_at, ?) WHERE id = ?', [nowSql(), eventId]);
+      return { assigned: 0, shortfalls: [] };
+    }
+
+    const res = computeRecommendedAssignments(
+      eligibleInput,
+      reviewers.map((r) => ({ userId: r.user_id, name: r.full_name, email: r.email, affiliation: r.affiliation, specialty: r.specialty, load: Number(r.load_count) })),
+      event.reviewers_per_submission,
+      eventContext,
+    );
+    assignments = res.assignments;
+    shortfalls = res.shortfalls;
+    for (const s of eligibleInput) {
+      const need = Math.max(0, event.reviewers_per_submission - s.activeCount);
+      const got = assignments.filter((a) => a.submissionId === s.id);
+      if (got.length < need) {
+        const taken = new Set([...s.alreadyAssigned, ...got.map((a) => a.reviewerId)]);
+        const extra = computeRecommendedAssignments(
+          [{ ...s, alreadyAssigned: [...taken] }],
+          reviewers.filter((r) => !taken.has(r.user_id)).map((r) => ({
+            userId: r.user_id, name: r.full_name, email: r.email, affiliation: r.affiliation, specialty: r.specialty,
+            load: Number(r.load_count) + assignments.filter((a) => a.reviewerId === r.user_id).length,
+          })),
+          need - got.length + taken.size,
+          eventContext,
+        );
+        assignments.push(...extra.assignments.slice(0, need - got.length));
+      }
     }
   }
 
@@ -102,11 +187,11 @@ export async function runAssignment(eventId, actorId = null, ip = null) {
         [a.submissionId, a.reviewerId, now, event.review_deadline],
         conn,
       );
-      await audit({ eventId, actorId, action: 'submission.assigned', targetType: 'submission', targetId: a.submissionId, details: 'Évaluateur assigné (identité masquée)', ip }, conn);
+      await audit({ eventId, actorId, action: 'submission.assigned', targetType: 'submission', targetId: a.submissionId, details: 'Évaluateur assigné après approbation (identité masquée)', ip }, conn);
     }
-    await exec(`UPDATE submissions SET status = 'under_review' WHERE event_id = ? AND status = 'submitted'`, [eventId], conn);
+    await exec(`UPDATE submissions SET status = 'under_review' WHERE event_id = ? AND status = 'submitted' AND id IN (SELECT submission_id FROM review_assignments WHERE status = 'assigned')`, [eventId], conn);
     await exec('UPDATE events SET assignment_done_at = ? WHERE id = ?', [now, eventId], conn);
-    await audit({ eventId, actorId, action: 'event.assignment_run', targetType: 'event', targetId: eventId, details: { assigned: assignments.length, shortfalls: shortfalls.length }, ip }, conn);
+    await audit({ eventId, actorId, action: 'event.assignment_run', targetType: 'event', targetId: eventId, details: { assigned: assignments.length, shortfalls: shortfalls.length, approved_by: actorId }, ip }, conn);
   });
 
   const perReviewer = new Map();

@@ -197,7 +197,7 @@ export async function submissionDetail(user, submissionId) {
   const base = {
     id: sub.id, number: sub.number, event_id: sub.event_id, event_title: sub.event_title, theme: sub.theme_title,
     title: sub.title, abstract: sub.abstract, keywords: sub.keywords, language: sub.language,
-    preferred_format: sub.preferred_format, accepted_format: sub.accepted_format,
+    preferred_format: sub.preferred_format, accepted_format: sub.accepted_format, award: sub.award,
     status: sub.status, decision: sub.decision, decision_comment: sub.decision_comment,
     withdrawn_reason: sub.withdrawn_reason, decided_at: sub.decided_at, created_at: sub.created_at,
     current_version: sub.current_version, has_final: !!sub.has_final, asjp_doi: sub.asjp_doi,
@@ -314,7 +314,7 @@ export async function submitReview(user, assignmentId, body, ip) {
 /** CO-07 — Tableau de bord du président (avec détection de divergence et similarité CO-10) */
 export async function chairDashboard(eventId) {
   const subs = await query(
-    `SELECT s.id, s.number, s.title, s.language, s.preferred_format, s.accepted_format, s.similarity_score,
+    `SELECT s.id, s.number, s.title, s.language, s.preferred_format, s.accepted_format, s.award, s.similarity_score,
             s.status, s.decision, s.withdrawn_reason, s.current_version, s.has_final, t.title AS theme,
             (SELECT GROUP_CONCAT(DISTINCT sa.affiliation ORDER BY sa.affiliation SEPARATOR ' ; ') FROM submission_authors sa WHERE sa.submission_id = s.id) AS affiliations,
             (SELECT GROUP_CONCAT(sa.full_name ORDER BY sa.position SEPARATOR ', ') FROM submission_authors sa WHERE sa.submission_id = s.id) AS authors

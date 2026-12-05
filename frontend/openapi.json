@@ -40,6 +40,12 @@
       "name": "Post-événement (M7)"
     },
     {
+      "name": "Demandes participants & IA"
+    },
+    {
+      "name": "Collaborations & Compétitions"
+    },
+    {
       "name": "Notifications"
     },
     {
@@ -662,6 +668,9 @@
                   "affiliation": {
                     "type": "string"
                   },
+                  "specialty": {
+                    "type": "string"
+                  },
                   "committee": {
                     "type": "string",
                     "enum": [
@@ -762,6 +771,288 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/duplicate": {
+      "post": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Dupliquer une manifestation en brouillon pour nouvelle édition (EV-09)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Brouillon créé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/status-change": {
+      "post": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Annuler ou reporter une manifestation avec notification globale (EV-10)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "reason"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "cancel",
+                      "postpone"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "new_start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "nullable": true
+                  },
+                  "new_end_date": {
+                    "type": "string",
+                    "format": "date",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Statut mis à jour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/partners": {
+      "get": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Co-organisateurs et sponsors",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Liste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Ajouter un co-organisateur ou sponsor",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "co_organizer",
+                      "sponsor"
+                    ]
+                  },
+                  "website": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "contribution_amount": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ajouté",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/partners/{partnerId}": {
+      "delete": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Retirer un co-organisateur ou sponsor",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          },
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retiré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -931,6 +1222,57 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/speakers/{speakerId}/letter": {
+      "post": {
+        "tags": [
+          "Événements (M1)"
+        ],
+        "summary": "Générer la lettre d'invitation officielle PDF pour visa (PR-05)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          },
+          {
+            "name": "speakerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lettre PDF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -1356,12 +1698,47 @@
         }
       }
     },
-    "/api/public/events/{slug}": {
+    "/api/public/members/{id}": {
       "get": {
         "tags": [
           "Page publique (M2)"
         ],
-        "summary": "Page publique générée (cache 30 s)",
+        "summary": "CV académique public d’un membre du comité scientifique",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profil et CV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/public/events/{slug}/survey": {
+      "get": {
+        "tags": [
+          "Page publique (M2)"
+        ],
+        "summary": "Statistiques du questionnaire de satisfaction",
         "security": [],
         "parameters": [
           {
@@ -1375,7 +1752,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Événement public",
+            "description": "Synthèse",
             "content": {
               "application/json": {
                 "schema": {
@@ -1386,6 +1763,285 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Page publique (M2)"
+        ],
+        "summary": "Soumettre un avis post-événement",
+        "security": [],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "overall_rating",
+                  "org_rating",
+                  "scientific_rating"
+                ],
+                "properties": {
+                  "overall_rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "org_rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "scientific_rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Enregistré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/public/collaborations": {
+      "get": {
+        "tags": [
+          "Collaborations & Compétitions"
+        ],
+        "summary": "Liste publique des collaborations et compétitions étudiantes approuvées",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Liste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Collaborations & Compétitions"
+        ],
+        "summary": "Proposer une collaboration inter-universitaire ou compétition étudiante",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "organization_name",
+                  "contact_name",
+                  "contact_email",
+                  "description"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "university_collab",
+                      "student_competition",
+                      "partnership"
+                    ]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "organization_name": {
+                    "type": "string"
+                  },
+                  "organization_type": {
+                    "type": "string",
+                    "enum": [
+                      "university",
+                      "research_lab",
+                      "enterprise",
+                      "student_club",
+                      "other"
+                    ]
+                  },
+                  "contact_name": {
+                    "type": "string"
+                  },
+                  "contact_email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Demande enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/api/collaborations": {
+      "get": {
+        "tags": [
+          "Collaborations & Compétitions"
+        ],
+        "summary": "Demandes de collaboration (portail interne)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Liste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/collaborations/{id}/review": {
+      "post": {
+        "tags": [
+          "Collaborations & Compétitions"
+        ],
+        "summary": "Approuver ou refuser une collaboration (avec création optionnelle de brouillon)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ]
+                  },
+                  "review_note": {
+                    "type": "string"
+                  },
+                  "create_event_draft": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décision enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -1532,11 +2188,51 @@
       }
     },
     "/api/events/{id}/assign": {
+      "get": {
+        "tags": [
+          "Évaluation (M3)"
+        ],
+        "summary": "Prévisualisation des recommandations par spécialité (sans modifier la base)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recommandations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
       "post": {
         "tags": [
           "Évaluation (M3)"
         ],
-        "summary": "Clôture de l’appel et assignation automatique (CO-03)",
+        "summary": "Approbation et affectation finale (CO-03)",
         "security": [
           {
             "sessionCookie": []
@@ -1563,6 +2259,23 @@
                   "close_now": {
                     "type": "boolean",
                     "description": "DEMO_MODE uniquement"
+                  },
+                  "approved_assignments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "submission_id": {
+                          "type": "integer"
+                        },
+                        "reviewer_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -1590,6 +2303,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -1768,6 +2484,72 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/submissions/{id}/award": {
+      "post": {
+        "tags": [
+          "Évaluation (M3)"
+        ],
+        "summary": "Attribuer un prix scientifique (Meilleure comm. / Meilleur poster) + certificat",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "award": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "best_paper",
+                      "best_poster",
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Distinction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -2322,6 +3104,26 @@
                   "institution": {
                     "type": "string"
                   },
+                  "dietary_needs": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "vegetarian",
+                      "gluten_free",
+                      "diabetic",
+                      "other"
+                    ]
+                  },
+                  "accessibility_needs": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "needs_meal": {
+                    "type": "boolean"
+                  },
+                  "allow_waitlist": {
+                    "type": "boolean"
+                  },
                   "consent": {
                     "type": "boolean"
                   }
@@ -2343,6 +3145,9 @@
                     },
                     "amount": {
                       "type": "number"
+                    },
+                    "status": {
+                      "type": "string"
                     }
                   }
                 }
@@ -2388,6 +3193,37 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/registrations/me/cancel": {
+      "post": {
+        "tags": [
+          "Inscriptions et paiement (M4)"
+        ],
+        "summary": "Annuler son inscription et promouvoir le prochain inscrit en liste d'attente (IN-05)",
+        "security": [
+          {
+            "registrationToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Annulée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -3064,6 +3900,565 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/events/{id}/requests": {
+      "get": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Lister les demandes participants, scores IA et lots N2/N3",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Demandes et lots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Déposer une demande participant (utilisateur authentifié)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_type",
+                  "subject",
+                  "details"
+                ],
+                "properties": {
+                  "request_type": {
+                    "type": "string",
+                    "enum": [
+                      "fee_waiver",
+                      "accommodation_grant",
+                      "travel_grant",
+                      "quota_extension",
+                      "certificate_rectification"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "string"
+                  },
+                  "requested_amount": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Demande enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/requests/{reqId}/decision": {
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Décision directe sur une demande non financière (ou refus/attente)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          },
+          {
+            "name": "reqId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected",
+                      "waitlisted"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décidée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/ai/triage": {
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Analyse IA haute volumétrie et traitement direct des demandes éligibles",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apply_direct": {
+                    "type": "boolean"
+                  },
+                  "threshold": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Résultat du tri IA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/ai/validate-assist": {
+      "get": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Synthèse IA d’aide à la décision pour N2 (Doyen) et N3 (Rectorat)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Brouillon d’avis IA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/batches": {
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Regrouper des demandes en un lot d’approbation N2 → N3",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "organizer_note": {
+                    "type": "string"
+                  },
+                  "request_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "auto_select_ai": {
+                    "type": "boolean"
+                  },
+                  "submit_to_dean": {
+                    "type": "boolean"
+                  },
+                  "max_budget": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lot créé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/batches/{batchId}/validate": {
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Validation groupée du lot par le Doyen (N2) puis le Directeur/Rectorat (N3)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          },
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Identifiant"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision",
+                  "opinion"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ]
+                  },
+                  "opinion": {
+                    "type": "string"
+                  },
+                  "budget_code": {
+                    "type": "string"
+                  },
+                  "exclude_request_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Lot validé/refusé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/registrations/me/requests": {
+      "get": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Lister les demandes déposées depuis un dossier d’inscription",
+        "security": [
+          {
+            "registrationToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Demandes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Demandes participants & IA"
+        ],
+        "summary": "Déposer une demande depuis le dossier d’inscription (sans compte)",
+        "security": [
+          {
+            "registrationToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_type",
+                  "subject",
+                  "details"
+                ],
+                "properties": {
+                  "request_type": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "string"
+                  },
+                  "requested_amount": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Demande créée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -3809,8 +5204,36 @@
               "seminaire",
               "workshop",
               "journee_doctorale",
-              "table_ronde"
+              "table_ronde",
+              "autre"
             ]
+          },
+          "custom_type": {
+            "type": "string",
+            "nullable": true
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "local",
+              "national",
+              "international"
+            ]
+          },
+          "is_competition": {
+            "type": "boolean"
+          },
+          "competition_prizes": {
+            "type": "string",
+            "nullable": true
+          },
+          "competition_rules": {
+            "type": "string",
+            "nullable": true
+          },
+          "partner_universities": {
+            "type": "string",
+            "nullable": true
           },
           "format": {
             "type": "string",
@@ -3826,6 +5249,10 @@
           "author_reg_deadline": {
             "type": "string",
             "format": "date"
+          },
+          "actual_expenses": {
+            "type": "number",
+            "nullable": true
           },
           "title": {
             "type": "string"

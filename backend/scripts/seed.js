@@ -44,6 +44,11 @@ async function makePdf(title, author) {
 }
 
 const TABLES_DELETE_ORDER = [
+  'participant_requests',
+  'request_batches',
+  'collaborations',
+  'event_surveys',
+  'event_partners',
   'accommodation_bookings',
   'accommodation_offers',
   'generated_documents',
@@ -107,6 +112,7 @@ async function seedEventTypesAndCalendar() {
     ['workshop', 'Workshop', 'Workshop', 'ورشة عمل', 'local', 30, 8],
     ['journee_doctorale', 'Journée doctorale', 'Doctoral Day', 'يوم دكتوراه', 'local', 30, 9],
     ['table_ronde', 'Table ronde', 'Round Table', 'مائدة مستديرة', 'local', 30, 10],
+    ['autre', 'Autre / Événement personnalisé', 'Other / Custom event', 'أخرى / تظاهرة مخصصة', 'local', 15, 11],
   ];
   for (const row of types) {
     await exec(
@@ -168,25 +174,33 @@ async function seedEntitiesAndUsers(pwHash) {
     ['etud', 'etudiant@univ-annaba.dz', 'Yacine Djebbar', 'A1', 'Université Badji Mokhtar - Annaba', e.dep_info],
     ['vol2', 'benali.etu@univ-annaba.dz', 'Lina Benali', 'A1', 'Université Badji Mokhtar - Annaba', e.dep_info],
     ['vol3', 'khelifi.etu@univ-annaba.dz', 'Amine Khelifi', 'A1', 'Université Badji Mokhtar - Annaba', e.dep_math],
-    ['brahimi', 'y.brahimi@univ-annaba.dz', 'Dr. Youcef Brahimi', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_elec],
-    ['aitali', 's.aitali@univ-annaba.dz', 'Dr. Sofiane Ait Ali', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_math],
-    ['mansouri_n', 'n.mansouri@univ-annaba.dz', 'Dr. Nadia Mansouri', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_info],
-    ['belkacem', 'h.belkacem@univ-annaba.dz', 'Pr. Hakim Belkacem', 'A2', 'Université Badji Mokhtar - Annaba', e.fsi],
-    ['guendouz', 'r.guendouz@univ-annaba.dz', 'Dr. Rym Guendouz', 'A2', 'Université Badji Mokhtar - Annaba', e.lab],
-    ['lyon', 'evaluateur@univ-lyon1.fr', 'Pr. Claire Martin', 'EXT', 'Université Claude Bernard Lyon 1', null],
-    ['paris', 'ext.paris@sorbonne.fr', 'Pr. Jean-Luc Moreau', 'EXT', 'Sorbonne Université', null],
+    ['brahimi', 'y.brahimi@univ-annaba.dz', 'Dr. Youcef Brahimi', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_elec, 'Intelligence Artificielle, Machine Learning, Vision par ordinateur'],
+    ['aitali', 's.aitali@univ-annaba.dz', 'Dr. Sofiane Ait Ali', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_math, 'Cybersécurité, Détection d’intrusions, Cloud Security'],
+    ['mansouri_n', 'n.mansouri@univ-annaba.dz', 'Dr. Nadia Mansouri', 'A2', 'Université Badji Mokhtar - Annaba', e.dep_info, 'Systèmes d’information, Données'],
+    ['belkacem', 'h.belkacem@univ-annaba.dz', 'Pr. Hakim Belkacem', 'A2', 'Université Badji Mokhtar - Annaba', e.fsi, 'Systèmes embarqués, IA appliquée'],
+    ['guendouz', 'r.guendouz@univ-annaba.dz', 'Dr. Rym Guendouz', 'A2', 'Université Badji Mokhtar - Annaba', e.lab, 'Gestion financière & Projets scientifiques'],
+    ['lyon', 'evaluateur@univ-lyon1.fr', 'Pr. Claire Martin', 'EXT', 'Université Claude Bernard Lyon 1', null, 'Intelligence Artificielle, Deep Learning, NLP, Éthique IA'],
+    ['paris', 'ext.paris@sorbonne.fr', 'Pr. Jean-Luc Moreau', 'EXT', 'Sorbonne Université', null, 'Cybersécurité, Cryptographie, Sécurité Réseaux'],
     ['auteur1', 'auteur@usthb.dz', 'Dr. Karim Haddad', 'EXT', 'USTHB - Alger', null],
     ['auteur2', 'auteur2@esi.dz', 'Dr. Meriem Zekri', 'EXT', 'ESI - Alger', null],
     ['auteur3', 'auteur3@univ-constantine2.dz', 'Dr. Tarek Benseghir', 'EXT', 'Université Constantine 2', null],
   ];
 
+  const { COMMITTEE_PROFILES } = await import('./committee-cvs.js');
   const u = {};
-  for (const [key, email, fullName, role, institution, entityId] of userRows) {
+  for (const [key, email, fullName, role, institution, entityId, specialty = null] of userRows) {
+    const prof = COMMITTEE_PROFILES[key] || null;
     const res = await exec(
-      'INSERT INTO users (email, password_hash, full_name, role, institution, entity_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)',
-      [email, pwHash, fullName, role, institution, entityId],
+      'INSERT INTO users (email, password_hash, full_name, role, institution, specialty, academic_title, lab_unit, cv_json, entity_id, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+      [
+        email, pwHash, fullName, role, institution, specialty,
+        prof?.academic_title ?? null,
+        prof?.lab_unit ?? null,
+        prof ? JSON.stringify(prof.cv) : null,
+        entityId,
+      ],
     );
-    u[key] = { id: res.insertId, email, full_name: fullName, role, institution, entity_id: entityId };
+    u[key] = { id: res.insertId, email, full_name: fullName, role, institution, specialty, entity_id: entityId };
   }
   return { e, u };
 }
@@ -373,10 +387,18 @@ async function seedCnia2027({ e, u }) {
     [u.vol3, 'organization', 'volunteer', 0],
   ]) {
     await exec(
-      'INSERT INTO committee_members (event_id, user_id, committee, role, affiliation, is_external, invited_at, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [cniaId, user.id, committee, role, user.institution, isExt, nowSql(), nowSql()],
+      'INSERT INTO committee_members (event_id, user_id, committee, role, affiliation, specialty, is_external, invited_at, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [cniaId, user.id, committee, role, user.institution, user.specialty || null, isExt, nowSql(), nowSql()],
     );
   }
+  await exec(
+    'INSERT INTO event_partners (event_id, name, kind, logo_url, website, contribution_amount) VALUES (?, ?, ?, ?, ?, ?)',
+    [cniaId, 'CERIST Alger', 'co_organizer', '/assets/events/science-research.jpg', 'https://www.cerist.dz', 120000],
+  );
+  await exec(
+    'INSERT INTO event_partners (event_id, name, kind, logo_url, website, contribution_amount) VALUES (?, ?, ?, ?, ?, ?)',
+    [cniaId, 'Algérie Télécom — Innovation', 'sponsor', '/assets/events/ai-conf.jpg', 'https://www.algerietelecom.dz', 150000],
+  );
 
   const sp1 = await exec(
     'INSERT INTO invited_speakers (event_id, full_name, email, affiliation, talk_title, delivery_mode, travel_cost, accommodation_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -483,6 +505,60 @@ async function seedCnia2027({ e, u }) {
       gateway: i % 2 === 0 ? 'DAHABIA' : 'SATIM',
       withDocs: i <= 6 && st === 'paid',
     });
+  }
+
+  // Lot pré-approuvé N2 + file haute volumétrie de demandes participants (CNIA 2027)
+  const regsAll1 = await query('SELECT id, full_name, email, institution, category, amount, status FROM registrations WHERE event_id = ? ORDER BY id', [cniaId]);
+  const pendingRegs = regsAll1.filter((r) => r.status === 'pending_payment');
+  const batchRes = await exec(
+    `INSERT INTO request_batches (event_id, batch_code, title, created_by, ai_summary, organizer_note, total_requests, total_amount, status, n2_decided_by, n2_decision, n2_opinion, n2_decided_at, created_at)
+     VALUES (?, 'LOT-CNIA2027-001', ?, ?, ?, ?, 4, 14000, 'n2_approved', ?, 'approved', ?, ?, ?)`,
+    [
+      cniaId,
+      'Lot prioritaire n° 1 — Exonérations doctorants & présentateurs hors wilaya',
+      u.org.id,
+      "Synthèse IA : 4 demandes à fort impact scientifique (doctorants et jeunes chercheurs). Budget cumulé 14 000 DZD (~3,1 % du budget alloué 450 000 DZD). Risque de doublon : 0 %.",
+      'Dossier vérifié par la coordination ; transmission groupée pour signature Doyen (N2) puis Rectorat (N3).',
+      u.doyen_ft.id,
+      'Avis favorable de la Faculté (N2) pour prise en charge groupée sur le reliquat manifestations scientifiques.',
+      dtIn(-2),
+      dtIn(-3),
+    ],
+  );
+  const b1 = batchRes.insertId;
+  const sampleReqs = [
+    ['fee_waiver', "Exonération frais d'inscription — Doctorant 2e année", "Doctorant sans financement de laboratoire avec communication orale CNIA-001 acceptée.", 5000, 1, 'n2_approved', b1, 93, 'escalate_batch', regsAll1[0]],
+    ['accommodation_grant', 'Hébergement 3 nuits — Résidence El-Bouni', 'Présentateur externe de Constantine (hors wilaya) sollicitant la prise en charge de l’hébergement.', 4500, 1, 'n2_approved', b1, 88, 'escalate_batch', regsAll1[1]],
+    ['fee_waiver', 'Exonération partielle frais étudiant', 'Étudiant en Master Recherche ayant déposé un poster sur le TALN arabe.', 1000, 1, 'n2_approved', b1, 84, 'escalate_batch', regsAll1[2]],
+    ['travel_grant', 'Prise en charge déplacement Sétif — Annaba', 'Mission inter-universitaire avec présentation orale et atelier.', 3500, 1, 'n2_approved', b1, 81, 'escalate_batch', regsAll1[3]],
+    ['fee_waiver', 'Demande de bourse complète — Inscription en attente', 'Jeune chercheur hors wilaya sollicitant une exonération intégrale avant clôture des paiements.', Number(pendingRegs[0]?.amount || 2500), 1, 'pending', null, 50, null, pendingRegs[0] || regsAll1[4]],
+    ['accommodation_grant', 'Logement universitaire — 2 nuits', 'Chercheuse invitée venant de Constantine pour la session IA & Santé.', 3000, 1, 'pending', null, 50, null, pendingRegs[1] || regsAll1[5]],
+    ['certificate_rectification', 'Correction orthographique du nom sur badge', "Merci d'ajouter le titre Dr. avant mon nom sur le badge QR et la future attestation.", 0, 0, 'pending', null, 50, null, regsAll1[6]],
+    ['certificate_rectification', 'Mise à jour affiliation laboratoire sur attestation', 'Changement de rattachement vers le Laboratoire LRI (UBMA).', 0, 0, 'pending', null, 50, null, regsAll1[7]],
+    ['fee_waiver', 'Exonération frais doctorant LMD', "Doctorante UBMA présentant un poster accepté dans l'axe cybersécurité.", 1000, 1, 'pending', null, 50, null, pendingRegs[2] || regsAll1[8]],
+    ['quota_extension', 'Extension de quota présentiel — Équipe LRI', 'Demande de place supplémentaire en présentiel pour co-auteur d’une communication acceptée.', 0, 1, 'pending', null, 50, null, regsAll1[9]],
+    ['travel_grant', 'Frais de transport ferroviaire Alger — Annaba', 'Présentateur USTHB sans ordre de mission pris en charge par l’établissement d’origine.', 4000, 1, 'pending', null, 50, null, regsAll1[10]],
+    ['fee_waiver', 'Exonération auditeur libre', 'Auditeur sollicitant une dispense exceptionnelle des frais.', 2500, 1, 'pending', null, 50, null, pendingRegs[3] || regsAll1[11]],
+    ['accommodation_grant', 'Hébergement Sidi Amar — 3 nuits', 'Doctorant Oran présentant des travaux sur les graphes de connaissances.', 3600, 1, 'pending', null, 50, null, regsAll1[12]],
+    ['certificate_rectification', 'Correction nom établissement', "Typographie universitaire à corriger avant génération finale des attestations.", 0, 0, 'approved', null, 85, 'approve', regsAll1[13]],
+  ];
+  for (const [reqType, subject, details, amount, reqN2N3, status, bId, score, aiRec, regObj] of sampleReqs) {
+    const rawCat = regObj?.category;
+    const reqCat = ['presenter', 'listener', 'student'].includes(rawCat) ? rawCat : 'listener';
+    await exec(
+      `INSERT INTO participant_requests
+        (event_id, registration_id, requester_name, requester_email, institution, participant_category,
+         request_type, subject, details, requested_amount, requires_dean_director, priority_score,
+         ai_recommendation, ai_confidence, ai_rationale, ai_analyzed_at, status, batch_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cniaId, regObj?.id ?? null, regObj?.full_name ?? 'Participant Démo', regObj?.email ?? 'participant@exemple.dz',
+        regObj?.institution ?? 'Université Badji Mokhtar - Annaba', reqCat,
+        reqType, subject, details, amount, reqN2N3, score,
+        aiRec, aiRec ? 91 : null, aiRec ? 'Pré-qualifié lors de la démonstration initiale.' : null,
+        aiRec ? dtIn(-3) : null, status, bId, dtIn(-4),
+      ],
+    );
   }
 }
 
@@ -604,27 +680,47 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
       org: u.belkacem, ent: e.dep_gm, start: dateIn(35), end: dateIn(35), room: 'SALLE-SEMIN-FSI',
       cap: 80, est: 75000, alloc: 70000, status: 'validated', withSub: false,
     },
+    // 7) Grande compétition étudiante & collaboration inter-universitaire (autre / custom type)
+    {
+      slug: 'hackathon-olympiades-ia-2027', type: 'autre', customType: 'Compétition nationale étudiante & Hackathon',
+      scope: 'national', format: 'hybrid', cover: '/assets/events/ai-conf.jpg',
+      title: 'Grand Hackathon Inter-Universitaire & Olympiades IA UBMA 2027',
+      org: u.org, ent: e.dep_info, start: dateIn(82), end: dateIn(84), room: 'AMPHI-A',
+      cap: 400, est: 350000, alloc: 300000, status: 'validated', withSub: false,
+      isCompetition: 1,
+      prizes: '1er Prix : 150 000 DZD + Incubation · 2e Prix : 90 000 DZD · 3e Prix : 50 000 DZD',
+      rules: 'Équipes de 2 à 4 étudiants issus des universités partenaires ; prototype livré en 48 h.',
+      partners: 'Université Constantine 2, USTHB Alger, ESI Alger',
+    },
   ];
 
+  let hackathonId = null;
   for (const item of extra) {
     const res = await exec(
       `INSERT INTO events
-         (slug, type, scope, format, title, cover_image, description, organizer_id, entity_id,
+         (slug, type, custom_type, scope, format, is_competition, competition_prizes, competition_rules, partner_universities,
+          title, cover_image, description, organizer_id, entity_id,
           start_date, end_date, location, room_code, max_capacity, estimated_budget, allocated_budget, status, cfp_open_date, cfp_deadline)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        item.slug, item.type, item.scope, item.format, item.title, item.cover,
-        `Manifestation de démonstration (${item.slug}).`, item.org.id, item.ent,
+        item.slug, item.type, item.customType || null, item.scope, item.format,
+        item.isCompetition ? 1 : 0, item.prizes || null, item.rules || null, item.partners || null,
+        item.title, item.cover,
+        item.isCompetition
+          ? 'Grande compétition nationale étudiante co-organisée avec plusieurs universités algériennes autour de l’IA, des logiciels libres et de la cybersécurité.'
+          : `Manifestation de démonstration (${item.slug}).`,
+        item.org.id, item.ent,
         item.start, item.end, 'UBMA Annaba', item.room, item.cap, item.est, item.alloc, item.status,
         dtIn(-15), dtIn(20),
       ],
     );
     const evId = res.insertId;
+    if (item.slug === 'hackathon-olympiades-ia-2027') hackathonId = evId;
     const th = await exec('INSERT INTO themes (event_id, title, position) VALUES (?, ?, 1)', [evId, 'Thème principal']);
     await exec('INSERT INTO review_criteria (event_id, label, weight, position) VALUES (?, ?, 1.0, 1)', [evId, 'Qualité globale']);
     await exec('INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, 1500, 800)', [evId, 'listener']);
     await exec('INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, 3000, 1500)', [evId, 'presenter']);
-    await exec('INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, 500, 0)', [evId, 'student']);
+    await exec('INSERT INTO event_fees (event_id, category, amount, amount_online) VALUES (?, ?, 0, 0)', [evId, 'student']);
 
     if (item.slug === 'icai-2027') {
       await exec(
@@ -654,6 +750,54 @@ async function seedValidationAndMultiFacultyEvents({ e, u }) {
       await createRegistrationRow({ event: evRow, category: 'presenter', fullName: u.auteur2.full_name, email: u.auteur2.email, institution: u.auteur2.institution, amount: 3000, status: 'paid', present: 1 });
     }
   }
+
+  // Collaborations inter-universitaires & propositions de compétitions étudiantes
+  await exec(
+    `INSERT INTO collaborations
+       (kind, title, organization_name, organization_type, city_country, contact_name, contact_email, contact_phone,
+        description, objectives, proposed_dates, expected_participants, prizes_or_contribution, linked_event_id, status, review_note, reviewed_by, reviewed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?)`,
+    [
+      'student_competition',
+      'Co-organisation Olympiades Inter-Universitaires d’IA & Robotique',
+      'Université Constantine 2 — Abdelhamid Mehri',
+      'university',
+      'Constantine, Algérie',
+      'Pr. Tarek Benseghir',
+      'auteur3@univ-constantine2.dz',
+      '0550112233',
+      'Partenariat académique et logistique pour accueillir les équipes finalistes de l’Est algérien à l’UBMA Annaba.',
+      'Stimuler l’innovation étudiante inter-universitaire et co-financer les prix.',
+      `${dateIn(82)} → ${dateIn(84)}`,
+      400,
+      'Co-financement jury + 100 000 DZD de dotation matériel',
+      hackathonId,
+      'Convention validée par le Rectorat et intégrée au Grand Hackathon UBMA 2027.',
+      u.rectorat.id,
+      nowSql(),
+    ],
+  );
+  await exec(
+    `INSERT INTO collaborations
+       (kind, title, organization_name, organization_type, city_country, contact_name, contact_email, contact_phone,
+        description, objectives, proposed_dates, expected_participants, prizes_or_contribution, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted')`,
+    [
+      'university_collab',
+      'Challenge National Cybersécurité CTF — Édition Est',
+      'ESI — École Nationale Supérieure d’Informatique',
+      'university',
+      'Alger, Algérie',
+      'Dr. Meriem Zekri',
+      'auteur2@esi.dz',
+      '0550998877',
+      'Proposition de co-organisation d’une grande compétition étudiante CTF en sécurité des systèmes entre l’ESI et l’UBMA.',
+      'Former les clubs étudiants aux défenses réseau et sélectionner l’équipe nationale.',
+      'Juin 2027 (2 jours)',
+      250,
+      'Plateforme d’épreuves + mentors cybersécurité + trophées',
+    ],
+  );
 }
 
 async function main() {
